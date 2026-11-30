@@ -93,12 +93,15 @@ export const STAGES: PMStage[] = [
   },
   {
     label: 'Stage 5', gate: 'Success', icon: '🏁', name: 'Enterprise at Scale', funding: 'Self-sustaining', zone: 'enterprise',
-    title: 'Stage 5 — Enterprise at Scale', sub: 'J68 closed · Self-sustaining · Annual reviews vs. the Gate 0 value declaration',
-    stats: [['J68 role', 'None / archived'], ['Funding', 'WCF or appropriated'], ['Review cadence', 'Annual'], ['Benchmark', 'Gate 0 declaration']],
+    title: 'Stage 5 — Enterprise at Scale', sub: 'No J68 funds · Self-sustaining · Annual reviews vs. the Gate 0 value declaration',
+    stats: [['J68 role', 'Steward, no funds'],['Funding', 'WCF or appropriated'], ['Review cadence', 'Annual'], ['Benchmark', 'Gate 0 declaration']],
     sections: [
       { t: 'Path A — success indicators', items: [c('WCF customer orders meeting volume projections'), c('Stabilized rate sustaining operations at break-even'), c('External DoD / federal demand confirmed')] },
       { t: 'Path B — success indicators', items: [c('Cost avoidance realized and tracked vs. baseline'), c('Savings reflected in POM baseline for future cycles'), c('Annual reviews confirm sustained ROI')] },
-      { t: 'J68 role at this stage', items: [n('None — portfolio entry fully archived')] },
+      { t: 'J68 role at this stage', items: [n('No funding, contracting or gate authority: the project is transitioned in the portfolio, not abandoned'),
+        n('J68 portfolio office: receives the owner\'s annual performance report and keeps it in the portfolio knowledge base'),
+        n('J68 Director: co-chairs realization reviews with the owner at 6, 12 and 24 months (Hub proposal)'),
+        n('J68 PM: provides ongoing advisory support to the operational owner')] },
       { t: 'Co-sponsor role at this stage', items: [n('Submit annual performance report to J68 archive'), n('Manage rate reviews (Path A) or POM adjustments (Path B)')] },
       { t: 'J1 role at this stage', items: [n('Measure adoption at 90 and 180 days after go-live'), n('Report sponsor-leader change readiness, in aggregate only'),
         n('Feed lessons on change into the next project\'s intake screening')] },

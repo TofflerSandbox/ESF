@@ -33,7 +33,7 @@ export function Scorecard() {
   if (!d) return <Loading />;
   const T = d.totals;
   return (
-    <Card title={<>Enterprise scorecard <Help title="Why a scorecard">The organizational assessment found R&D is seen as J68's portfolio. This puts each sponsoring organization's record side by side for the DCG: what it sponsors, how much of the cost it carries, whether it has signed the commitments the ESF asks of it, whether its transitions are really committed, and whether what it fielded is delivering.</Help></>}
+    <Card title={<>Enterprise scorecard <Help title="Why a scorecard">The organizational assessment found R&D is seen as J68's portfolio. This puts each sponsoring organization's record side by side for the senior forum: what it sponsors, how much of the cost it carries, whether it has signed the commitments the ESF asks of it, whether its transitions are really committed, and whether what it fielded is delivering.</Help></>}
       right={<span className="tabs"><button className={!all ? 'on' : ''} onClick={() => setAll(false)}>Sponsor seats ({T.seats})</button><button className={all ? 'on' : ''} onClick={() => setAll(true)}>All sponsoring organizations ({T.orgs})</button></span>} pad={false}>
       <div className="own-strip">
         <div><b>{pc(T.funded ? T.sponsorFunded / T.funded : null)}</b><span>of the money on sponsored projects comes from the sponsors ({$(T.sponsorFunded)} of {$(T.funded)})</span></div>

@@ -12,7 +12,7 @@
    Stop the server first: the embedded database allows one process at a time. */
 import type { Transaction } from '@electric-sql/pglite';
 import { getDb, closeDb } from '../db/db.js';
-import { AS_OF, ROOT, config } from '../config.js';
+import { AS_OF, ROOT, config, FORUM, FORUM_SEAT } from '../config.js';
 import { CRITERIA, followOns, suggestPhase, type ExitReason } from '../domain.js';
 import { seedPeople, removePeople } from './people.js';
 import { seedOps, removeOps } from './ops.js';
@@ -20,6 +20,7 @@ import { seedBenefits, removeBenefits } from './benefits.js';
 import { seedOwnership } from './ownership.js';
 import { seedRealization, removeRealization } from './realization.js';
 import { seedOverlap, removeOverlap } from './overlap.js';
+import { seedAdopt, removeAdopt } from './adopt.js';
 import { rngFor, type R } from './util.js';
 import { fillInventory, inventoryGaps, removeFill } from './fill.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -39,10 +40,13 @@ const DAY = 864e5;
 const J1_USER = 'J1 Human Capital Transformation';
 /** Demo assumption: J1's gate roles apply to gate decisions from FY26 on; earlier gates show "not assessed". */
 const J1_ADOPTED = new Date(Date.UTC(2025, 9, 1));
-const ORDS: Record<number, number[]> = Object.fromEntries(Object.entries(CRITERIA).map(([g, l]) => [Number(g), l.map((_, i) => i + 1)]));
+// the standard path's criteria only: Gate A rows (lane ADOPT) are seeded by synth/adopt.ts
+const ORDS: Record<number, number[]> = Object.fromEntries(Object.entries(CRITERIA).map(([g, l]) => [Number(g), l.flatMap((c, i) => (c.lane ? [] : [i + 1]))]));
+/** Zero trust screening at Gate 1 is a Rev2 Hub proposal: Gate 1 decisions before it show "not assessed". */
+const ZT_ADOPTED = new Date(Date.UTC(2026, 10, 1));
 const J1_ORD: Record<number, number> = Object.fromEntries(Object.entries(CRITERIA).flatMap(([g, l]) => l.flatMap((c, i) => (c.owner === 'J1' ? [[Number(g), i + 1]] : []))));
 const MID_MONTHS = [1, 4.5, 21, 18, 15, 0];           // design duration midpoints per phase (domain PHASES)
-const ADMIN = 'J68 Portfolio Admin', DCG = 'Gate Authority (DCG)';
+const ADMIN = 'J68 Portfolio Admin', DCG = FORUM_SEAT;
 const GATE_AUTHORITY = ['J68 R&D Portfolio Board', 'J68 R&D Portfolio Board', 'J68 Director', DCG, DCG];
 const MSC = /DLA (Aviation|Land and Maritime|Troop Support|Distribution|Energy|Disposition)/i;
 
@@ -78,7 +82,8 @@ const EVIDENCE: Record<number, ((x: { sp: string; d: string; r: R }) => string)[
   0: [x => `Signed LOI — ${x.sp}, ${x.d}`, x => `Problem statement v1.${x.r.int(0, 3)} approved ${x.d}`, x => `Value path memo filed ${x.d}`,
       x => `ROM estimate ${$m(round5k(x.r.between(250e3, 3e6)))} — J68 cost team, ${x.d}`, x => `Duplication check vs DTIC / SPM — no overlap (${x.d})`],
   1: [x => `JHU-APL TRA report APL-${x.r.int(2100, 2999)}: 5/5 satisfactory`, x => `Validation brief on DLA ${x.r.pick(['EBS', 'DSS', 'FLIS', 'DIBBS', 'WebFLIS'])} data, ${x.d}`,
-      x => `CONOPS v${x.r.int(1, 3)}.0 reviewed with ${x.sp}`, x => `Final S&T report, CDRL A00${x.r.int(1, 9)}, delivered ${x.d}`, x => `Co-sponsor reaffirmation email, ${x.sp}, ${x.d}`],
+      x => `CONOPS v${x.r.int(1, 3)}.0 reviewed with ${x.sp}`, x => `Final S&T report, CDRL A00${x.r.int(1, 9)}, delivered ${x.d}`, x => `Co-sponsor reaffirmation email, ${x.sp}, ${x.d}`,
+      x => `J6 zero trust screen passed ${x.d}`],
   2: [x => `PRR minutes ${x.d}`, x => `J8 ROI certification memo J8-${x.d.slice(2, 4)}-${x.r.int(100, 480)}`, x => `Transition plan v${x.r.int(1, 3)}.0 declared ${x.d}`,
       x => `Written reaffirmation, ${x.sp}, ${x.d}`, x => `Stakeholder sign-off (J7, J8, RM, J6) ${x.d}`],
   3: [x => `SES funding commitment signed ${x.d}`, x => `Deployment report: ${x.r.int(2, 6)} sites, ${x.r.int(40, 900)} users`, x => `J6 ATO plan approved ${x.d}`,
@@ -91,7 +96,7 @@ const EVIDENCE: Record<number, ((x: { sp: string; d: string; r: R }) => string)[
 const J1_EVIDENCE: Record<number, (x: { sp: string; d: string; r: R }) => string> = {
   0: x => `Workforce screening ${x.d}: staffing plan names ${x.r.int(3, 7)} staff, no overcommitment flags`,
   2: x => `CM Impact Assessment ${x.d}: readiness ${x.r.int(3, 5)}/5, training plan approved before go-live`,
-  3: x => `Change management statement on the DCG brief, ${x.d}; SES sponsor accountable under Kotter accelerators 1–3`,
+  3: x => `Change management statement on the ${FORUM} brief, ${x.d}; SES sponsor accountable under Kotter accelerators 1–3`,
   4: x => `Workforce absorption memo ${x.d}: ${x.r.int(72, 94)}% adoption at 90 days, no staffing gaps`,
 };
 const evidenceFor = (gate: number, ord: number, x: { sp: string; d: string; r: R }) => (J1_ORD[gate] === ord ? J1_EVIDENCE[gate](x) : EVIDENCE[gate][ord - 1](x));
@@ -222,6 +227,7 @@ function generate(p: Proj, r: R, o: Opts = {}): Gen {
         else g.crits.push({ gate: k, ord, status: 'MET', evidence: ev(k, ord, at), by: J1_USER, at });
         continue;
       }
+      if (k === 1 && ord === 6 && date < ZT_ADOPTED) { g.crits.push({ gate: k, ord, status: 'WAIVED', evidence: 'Not assessed: gate decided before zero trust screening was proposed at Gate 1 (governance straw man, Rev2)', by: ADMIN, at }); continue; }
       if (!hard && WAIVER[`${k}:${ord}`] && r.chance(0.08)) g.crits.push({ gate: k, ord, status: 'WAIVED', evidence: `Waived by ${GATE_AUTHORITY[k]} — ${WAIVER[`${k}:${ord}`]}`, by: ADMIN, at });
       else g.crits.push({ gate: k, ord, status: 'MET', evidence: ev(k, ord, at), by, at });
     }
@@ -402,13 +408,14 @@ const SCENARIOS: Scenario[] = [
       return g;
     },
     story: (_p, g) => `An early pilot of J1 in the ESF: J1 screened the staffing plan at intake (${iso(g.gates.find(x => x.gate === 0)!.date)}) and ran the CM Impact Assessment before Gate 2 (${iso(g.gates.find(x => x.gate === 2)!.date)}). ` +
-      'Now in limited deployment: the change management statement for the DCG brief is in work, and the rollout will reach about 5,500 analysts, inventory and contract specialists across DLA.',
+      'Now in limited deployment: the change management statement for the senior forum brief is in work, and the rollout will reach about 5,500 analysts, inventory and contract specialists across DLA.',
     look: 'Workforce & change card on the record: J1 touchpoints G0 ✓ G2 ✓ G3 in work · who the change reaches · training before go-live · sponsor and transition-partner POCs',
   },
 ];
 
 /* ── persistence ── */
 async function removeSynthetic(tx: Transaction) {
+  await removeAdopt(tx);
   await removeOverlap(tx);
   await removeRealization(tx);
   await removeBenefits(tx);
@@ -562,6 +569,7 @@ async function main() {
     await seedOwnership(tx, SEED, AS_OF);
     await seedRealization(tx, SEED, AS_OF);
     await seedOverlap(tx, SEED, AS_OF);
+    await seedAdopt(tx, SEED, AS_OF);
   });
   await closeDb();
 }

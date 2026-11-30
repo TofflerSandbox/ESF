@@ -7,6 +7,18 @@ import { Card, ErrorBox, Help, Loading, PH_COL, Syn, d10, go, useAsync } from '.
 const kb = (n: number | null) => (n == null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 export const fileUrl = (id: number) => `/api/documents/${id}/file`;
 
+/** Document categories: one color each, text always printed so color is never the only cue. */
+export const DOC_TAG: Record<string, { l: string; c: string; bg: string }> = {
+  PROGRAMMATIC: { l: 'Programmatic', c: '#7A5600', bg: '#F7EDD3' },
+  TECHNICAL: { l: 'Technical', c: '#1D5592', bg: '#E2EDF9' },
+  FINANCIAL: { l: 'Financial', c: '#1B6646', bg: '#DFF1E7' },
+  HUMAN_CAPITAL: { l: 'Human capital', c: '#66379C', bg: '#EFE6FA' },
+  CONTRACTING: { l: 'Contracting', c: '#0D6A6A', bg: '#DDF1F0' },
+};
+export const DocTags = ({ tags }: { tags?: string[] }) => (
+  <>{(tags ?? []).map(t => DOC_TAG[t] && <span key={t} className="dtag" style={{ color: DOC_TAG[t].c, background: DOC_TAG[t].bg }}>{DOC_TAG[t].l}</span>)}</>
+);
+
 /** Documents & evidence: the documents each gate requires, filed against the criterion they close. */
 export function Documents() {
   const { data: d, error } = useAsync(() => api('/documents'), []);
@@ -14,7 +26,9 @@ export function Documents() {
   const [gate, setGate] = useState<number | null>(null);
   const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
+  const [tag, setTag] = useState<string | null>(null);
   const rows = (d?.rows ?? []).filter((r: any) => (!type || r.doc_type === type) && (gate == null || d.docTypes[r.doc_type]?.gate === gate)
+    && (!tag || (d.docTypes[r.doc_type]?.tags ?? []).includes(tag))
     && (!q || `${r.title} ${r.esh_id} ${r.project_title} ${r.file_name ?? ''}`.toLowerCase().includes(q.toLowerCase())));
   const { sorted, Th } = useSort<any>(rows, { key: 'uploaded_at', dir: -1 }, { uploaded_at: r => new Date(r.uploaded_at).getTime(), doc_type: r => d?.docTypes[r.doc_type]?.l });
   if (error) return <ErrorBox msg={error} />;
@@ -69,7 +83,8 @@ export function Documents() {
       <Card title="Library" pad={false} right={<span className="tabs">
         <input type="search" placeholder="Search title, project, file…" value={q} onChange={e => setQ(e.target.value)} style={{ width: 220 }} />
         <select value={type ?? ''} onChange={e => setType(e.target.value || null)}><option value="">All types</option>{d.types.filter((t: any) => t.n > 0).map((t: any) => <option key={t.key} value={t.key}>{t.label} ({t.n})</option>)}</select>
-        {(type || gate != null || q) && <button onClick={() => { setType(null); setGate(null); setQ(''); }}>Clear</button>}
+        <select value={tag ?? ''} onChange={e => setTag(e.target.value || null)} aria-label="Category"><option value="">All categories</option>{Object.entries(DOC_TAG).map(([k, v]) => <option key={k} value={k}>{v.l}</option>)}</select>
+        {(type || gate != null || q || tag) && <button onClick={() => { setType(null); setGate(null); setQ(''); setTag(null); }}>Clear</button>}
         <span className="hint">{sorted.length.toLocaleString()} documents</span></span>}>
         <div style={{ overflowX: 'auto' }}>
           <table className="list flat rows">
@@ -77,7 +92,7 @@ export function Documents() {
             <tbody>{shown.map((r: any) => (
               <tr key={r.id} onClick={() => window.open(fileUrl(r.id), '_blank')}>
                 <td className="ttl">{r.title}<div className="sub mono">{r.file_name}{r.synthetic && <> <Syn /></>}</div></td>
-                <td className="sm">{d.docTypes[r.doc_type]?.l ?? r.doc_type}</td>
+                <td className="sm">{d.docTypes[r.doc_type]?.l ?? r.doc_type}<div><DocTags tags={d.docTypes[r.doc_type]?.tags} /></div></td>
                 <td className="sm"><a href={'#/p/' + r.esh_id} onClick={e => e.stopPropagation()}>{r.project_title}</a></td>
                 <td className="sm">{r.gate != null ? `G${r.gate} · #${r.ord}` : '—'}</td>
                 <td className="sm">{r.uploaded_by}</td>
@@ -98,7 +113,21 @@ export function Documents() {
   );
 }
 
-/** The documents card on a project record, with upload. */
+const GATE_L = ['Intake', 'Phase I exit', 'Phase II exit', 'Commitment gate', 'Handoff'];
+
+/** One filed document. */
+function DocRow({ x, label, tags }: { x: any; label?: string; tags?: string[] }) {
+  return (
+    <div className="pd-doc">
+      {label && <div className="pd-type">{label} <DocTags tags={tags} /></div>}
+      <div><a href={fileUrl(x.id)} target="_blank" rel="noreferrer"><b>{x.title}</b></a> {x.synthetic && <Syn />}</div>
+      <div className="mono sub">{x.file_name} · {kb(x.size)} · {x.uploaded_by} · {d10(x.uploaded_at)}</div>
+    </div>
+  );
+}
+
+/** The documents card on a project record, with upload. Organized by gate, in process order: each gate lists the documents
+    its criteria call for, filed or not, so what is missing is as visible as what is on file. */
 export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string, ok?: boolean) => void }) {
   const meta = useMeta();
   const [open, setOpen] = useState(false);
@@ -106,8 +135,32 @@ export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const types: Record<string, { l: string }> = meta.docTypes ?? {};
+  const [view, setView] = useState<'gate' | 'date'>('gate');
+  const [shut, setShut] = useState<Set<number> | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
+  const types: Record<string, { l: string; gate: number | null; crit: [number, number][]; tags: string[] }> = meta.docTypes ?? {};
+  const hasTag = (k: string) => !tag || (types[k]?.tags ?? []).includes(tag);
   const canUpload = r.canEdit || r.canJ1;
+  const p = r.project;
+  const atScale = p.esf_status === 'AT_SCALE' || (p.esf_phase ?? 0) >= 5;
+  const cur = atScale ? 5 : Math.min(p.esf_phase ?? 0, 4);
+  const stateOf = (g: number) => (g < cur ? 'passed' : g === cur ? 'current' : 'upcoming');
+  // upcoming gates start folded; passed and current gates start open
+  const folded = shut ?? new Set([0, 1, 2, 3, 4].filter(g => stateOf(g) === 'upcoming'));
+  const toggle = (g: number) => { const n = new Set(folded); n.has(g) ? n.delete(g) : n.add(g); setShut(n); };
+  const critOf = (k: string) => { const c = types[k]?.crit?.[0]; return c ? r.criteria.find((x: any) => x.gate === c[0] && x.ord === c[1]) : null; };
+  const startUpload = (k: string) => { setType(k); setOpen(true); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const byType = (k: string) => r.documents.filter((x: any) => x.doc_type === k);
+  const gates = [0, 1, 2, 3, 4].map(g => {
+    const keys = Object.keys(types).filter(k => types[k].gate === g && hasTag(k));
+    const slots = keys.map(k => ({ k, docs: byType(k), crit: critOf(k) }));
+    const needed = slots.filter(s => s.crit?.status !== 'WAIVED');
+    return { g, slots, have: needed.filter(s => s.docs.length).length, need: needed.length };
+  }).filter(x => x.slots.length);
+  const other = r.documents.filter((x: any) => types[x.doc_type]?.gate == null && hasTag(x.doc_type));
+  const dated = r.documents.filter((x: any) => hasTag(x.doc_type));
+  // documents on file per category, for the filter chips
+  const tagCount = (t: string) => r.documents.filter((x: any) => (types[x.doc_type]?.tags ?? []).includes(t)).length;
   const upload = async () => {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) { onChange('Files are limited to 10 MB', false); return; }
@@ -119,7 +172,12 @@ export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string
     } catch (e: any) { onChange(e.message, false); } finally { setBusy(false); }
   };
   return (
-    <Card title={`Documents (${r.documents.length})`} right={canUpload ? <button className="link" onClick={() => setOpen(!open)}>{open ? 'cancel' : '+ upload'}</button> : undefined}>
+    <Card title={`Documents (${r.documents.length})`} right={<span className="pd-right">
+      <span className="ob-toggle" role="group" aria-label="Organize documents">
+        <button aria-pressed={view === 'gate'} className={view === 'gate' ? 'on' : ''} onClick={() => setView('gate')}>By gate</button>
+        <button aria-pressed={view === 'date'} className={view === 'date' ? 'on' : ''} onClick={() => setView('date')}>By date</button>
+      </span>
+      {canUpload && <button className="link" onClick={() => setOpen(!open)}>{open ? 'cancel' : '+ upload'}</button>}</span>}>
       {open && (
         <div className="form" style={{ marginBottom: 10 }}>
           <select value={type} onChange={e => setType(e.target.value)}>{Object.entries(types).map(([k, v]: any) => <option key={k} value={k}>{v.l}</option>)}</select>
@@ -129,14 +187,51 @@ export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string
           <div className="note">Up to 10 MB. The document is filed against the gate criterion for its type and recorded in the audit log.</div>
         </div>
       )}
-      {r.documents.length === 0 && <div className="note">No documents on file.</div>}
-      <div className="people">{r.documents.map((x: any) => (
-        <div key={x.id} className="person">
-          <div className="lblr">{types[x.doc_type]?.l ?? x.doc_type}</div>
-          <div><a href={fileUrl(x.id)} target="_blank" rel="noreferrer"><b>{x.title}</b></a> {x.synthetic && <Syn />}</div>
-          <div className="mono sub">{x.file_name} · {kb(x.size)} · {x.uploaded_by} · {d10(x.uploaded_at)}</div>
+      <div className="pd-tags" role="group" aria-label="Show documents by category">
+        <button aria-pressed={!tag} className={'pd-tf' + (!tag ? ' on' : '')} onClick={() => setTag(null)}>All <span>{r.documents.length}</span></button>
+        {Object.entries(DOC_TAG).map(([k, v]) => (
+          <button key={k} aria-pressed={tag === k} className={'pd-tf' + (tag === k ? ' on' : '')} onClick={() => setTag(tag === k ? null : k)}
+            style={{ color: v.c, background: tag === k ? v.bg : '#fff', borderColor: tag === k ? v.c : v.bg }}>
+            <i style={{ background: v.c }} aria-hidden="true" />{v.l} <span>{tagCount(k)}</span></button>
+        ))}
+      </div>
+      {view === 'date' ? (<>
+        {dated.length === 0 && <div className="note">{tag ? `No ${DOC_TAG[tag].l.toLowerCase()} documents on file.` : 'No documents on file.'}</div>}
+        <div className="pd-flat">{dated.map((x: any) => <DocRow key={x.id} x={x} tags={types[x.doc_type]?.tags} label={`${types[x.doc_type]?.l ?? x.doc_type}${types[x.doc_type]?.gate != null ? ` · Gate ${types[x.doc_type].gate}` : ''}`} />)}</div>
+      </>) : (
+        <div className="pd-gates">
+          {gates.map(({ g, slots, have, need }) => {
+            const st = stateOf(g), isOpen = !folded.has(g), done = have === need;
+            return (
+              <section key={g} className={'pd-g ' + st}>
+                <button className="pd-gh" aria-expanded={isOpen} onClick={() => toggle(g)}>
+                  <span className="pd-car" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                  <b>Gate {g}</b><span className="pd-gl">{GATE_L[g]}</span>
+                  <span className={'pd-st ' + st}>{st === 'passed' ? 'Passed' : st === 'current' ? 'Current gate' : 'Upcoming'}</span>
+                  <span className={'pd-cnt' + (st !== 'upcoming' && !done ? ' short' : '')}>{have} of {need} required on file</span>
+                </button>
+                {isOpen && <div className="pd-slots">{slots.map(s => (
+                  <div key={s.k} className="pd-slot">
+                    <div className="pd-type">{types[s.k].l}{s.crit && <span className="muted"> · criterion {g}.{s.crit.ord}</span>} <DocTags tags={types[s.k].tags} /></div>
+                    {s.docs.length ? s.docs.map((x: any) => <DocRow key={x.id} x={x} />)
+                      : s.crit?.status === 'WAIVED' ? <div className="pd-empty waived">Criterion waived · no document needed</div>
+                      : <div className={'pd-empty ' + st}>
+                          {st === 'passed' ? 'Not on file: the gate passed without it' : st === 'current' ? 'Due for this gate' : `Due at Gate ${g}`}
+                          {canUpload && st !== 'upcoming' && <button className="link" onClick={() => startUpload(s.k)}>upload</button>}
+                        </div>}
+                  </div>
+                ))}</div>}
+              </section>
+            );
+          })}
+          {other.length > 0 && (
+            <section className="pd-g passed">
+              <div className="pd-gh static"><b>Other documents</b><span className="pd-cnt">{other.length}</span></div>
+              <div className="pd-slots">{other.map((x: any) => <DocRow key={x.id} x={x} tags={types[x.doc_type]?.tags} label={types[x.doc_type]?.l ?? x.doc_type} />)}</div>
+            </section>
+          )}
         </div>
-      ))}</div>
+      )}
     </Card>
   );
 }

@@ -1,7 +1,7 @@
 /* Gate and managed-exit analysis. */
 import type { PGlite } from '@electric-sql/pglite';
 import { AS_OF } from './config.js';
-import { EXIT_REASONS, GATES, PHASES, TECH_RESULTS, followOns } from './domain.js';
+import { EXIT_REASONS, GATES, PHASES, TECH_RESULTS, designFor, followOns, laneOk } from './domain.js';
 
 const MONTH = 30.44 * 864e5;
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -87,8 +87,9 @@ export async function gatesData(db: PGlite) {
   const [decisions, crits, working, status, slots, boards, intake, scaled] = await Promise.all([
     q(`SELECT g.gate, g.outcome, g.decided_at, g.authority, g.rationale, g.exit_reason, g.synthetic, p.esh_id, p.title, p.program_code
        FROM gate_decision g JOIN project p ON p.id = g.project_id ORDER BY g.decided_at DESC, g.id DESC`),
-    q(`SELECT id, gate, ord, text, non_waivable, owner, proposal FROM criterion_def ORDER BY gate, ord`),
-    q(`SELECT p.id, p.esh_id, p.title, p.program_code, p.esf_phase, p.esf_status, pe.name pm, LEAST(p.esf_phase, 4) gate,
+    q(`SELECT id, gate, ord, text, non_waivable, owner, proposal, lane FROM criterion_def ORDER BY gate, ord`),
+    q(`SELECT p.id, p.esh_id, p.title, p.program_code, p.esf_phase, p.esf_status, pe.name pm, LEAST(p.esf_phase, 4) gate, p.pathway,
+         (SELECT l.pilot_months FROM project_lane l WHERE l.project_id = p.id) pilot_months,
          (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id AND r.exited_at IS NULL) entered,
          (SELECT g.rationale FROM gate_decision g WHERE g.project_id = p.id AND g.outcome = 'HOLD' ORDER BY g.decided_at DESC LIMIT 1) hold_reason
        FROM project p LEFT JOIN person pe ON pe.id = p.pm_id
@@ -123,22 +124,24 @@ export async function gatesData(db: PGlite) {
     const n = (o: string, recent = false) => dec.filter((d: any) => d.outcome === o && (!recent || d.decided_at >= yearAgo)).length;
     const pass = n('PASS'), stop = n('SUNSET') + n('DESCOPE');
     const projects = ws.map((w: any) => {
-      const open = cs.filter((c: any) => !closed(w.id, c.id, c.non_waivable));
+      const mine = cs.filter((c: any) => laneOk(c, w));
+      const open = mine.filter((c: any) => !closed(w.id, c.id, c.non_waivable));
       const months = w.entered ? (AS_OF.getTime() - new Date(w.entered).getTime()) / MONTH : null;
       const p: any = {
         esh_id: w.esh_id, title: w.title, program_code: w.program_code, pm: w.pm, status: w.esf_status,
-        done: cs.length - open.length, total: cs.length, openCount: open.length,
+        done: mine.length - open.length, total: mine.length, openCount: open.length, lane: w.pathway,
         open: open.map((c: any) => ({ ord: c.ord, text: c.text, owner: c.owner })),
         ready: open.length === 0 && w.esf_status === 'ACTIVE',
-        months, late: months != null && months > (PHASES[G.from].design as readonly number[])[1], hold_reason: w.hold_reason,
+        months, late: months != null && months > (w.pathway === 'ADOPT' && G.from === 3 && w.pilot_months ? w.pilot_months : designFor(G.from, w.pathway)[1]), hold_reason: w.hold_reason,
         board: slotOf.get(w.id) ?? null,
       };
       p.stage = stage(p);
       return p;
     }).sort((a: any, b: any) => a.openCount - b.openCount || (b.months ?? 0) - (a.months ?? 0));
     const criteria = cs.map((c: any) => {
-      const met = ws.filter((w: any) => closed(w.id, c.id, c.non_waivable)).length;
-      return { ord: c.ord, text: c.text, non_waivable: c.non_waivable, owner: c.owner, proposal: c.proposal, met, open: ws.length - met, total: ws.length, pct: pct(met, ws.length) };
+      const on = ws.filter((w: any) => laneOk(c, w));   // Gate A rows count only adopt-lane projects
+      const met = on.filter((w: any) => closed(w.id, c.id, c.non_waivable)).length;
+      return { ord: c.ord, text: c.text, non_waivable: c.non_waivable, owner: c.owner, proposal: c.proposal, lane: c.lane, met, open: on.length - met, total: on.length, pct: pct(met, on.length) };
     });
     const bottleneck = [...criteria].filter(c => c.total > 0).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0))[0] ?? null;
     const count = (s: string) => projects.filter((p: any) => p.stage === s).length;
@@ -174,7 +177,7 @@ export async function gatesData(db: PGlite) {
     active: working.filter((w: any) => w.esf_phase === P.n).length,
   }));
   return {
-    asOf, gates, boards, phases, atScale: scaled[0].n, monthly,
+    asOf, gates, boards, phases, atScale: scaled[0].n, monthly, lane: await laneSummary(db),
     recentDecisions: recent.map((d: any) => ({ ...d, m: ym(d.decided_at) })),
     intake: intake.map((r: any) => ({ ...r, m: ym(r.entered_at) })),
     totals: {
@@ -187,5 +190,40 @@ export async function gatesData(db: PGlite) {
       intakeYear: intake.length,
     },
     synthetic: decisions.some((d: any) => d.synthetic),
+  };
+}
+
+/* ── the adopt lane (a Hub proposal): where its projects are, and months from intake to Gate 3 on each path ── */
+export async function laneSummary(db: PGlite) {
+  const q = (sql: string) => db.query<any>(sql).then(r => r.rows);
+  const [rows, toG3] = await Promise.all([
+    q(`SELECT p.esh_id, p.title, p.esf_phase, p.esf_status, p.pathway, p.esf_synthetic synthetic, l.basis, l.pilot_months, l.returned_at,
+         (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id AND r.exited_at IS NULL) entered
+       FROM project_lane l JOIN project p ON p.id = l.project_id ORDER BY p.esh_id`),
+    // months from entering Stage 0 to passing Gate 3, for every project that has passed Gate 3, by the path it took
+    q(`SELECT (EXISTS (SELECT 1 FROM gate_decision a WHERE a.project_id = g.project_id AND a.lane = 'ADOPT' AND a.gate = 0 AND a.outcome = 'PASS')) adopt,
+         (g.decided_at - (SELECT min(entered_at) FROM phase_record r WHERE r.project_id = g.project_id AND r.phase = 0)) / 30.44 months
+       FROM gate_decision g WHERE g.gate = 3 AND g.outcome = 'PASS'`),
+  ]);
+  const months = (e: any) => e ? (AS_OF.getTime() - new Date(e).getTime()) / MONTH : null;
+  const median = (xs: number[]) => { const s = xs.filter(x => x != null && x >= 0).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const live = (r: any) => ['ACTIVE', 'HOLD'].includes(r.esf_status);
+  const on = rows.filter((r: any) => r.pathway === 'ADOPT');
+  const projects = rows.map((r: any) => {
+    const m = months(r.entered);
+    const stage = r.returned_at ? 'returned' : !live(r) && r.esf_status !== 'AT_SCALE' ? 'stopped' : r.esf_phase === 0 ? 'gateA' : r.esf_phase === 3 ? 'pilot' : 'past';
+    return { esh_id: r.esh_id, title: r.title, basis: r.basis, phase: r.esf_phase, status: r.esf_status, stage, synthetic: r.synthetic,
+      months: m == null ? null : Math.round(m * 10) / 10, pilot_months: r.pilot_months, overrun: stage === 'pilot' && m != null && m > r.pilot_months * 1.5 };
+  });
+  const n = (s: string) => projects.filter((p: any) => p.stage === s).length;
+  return {
+    total: rows.length, onLane: on.length, gateA: n('gateA'), pilot: n('pilot'), past: n('past'), returned: n('returned'), stopped: n('stopped'),
+    overrun: projects.filter((p: any) => p.overrun).length,
+    toGate3: {
+      adopt: { n: toG3.filter((r: any) => r.adopt).length, median: median(toG3.filter((r: any) => r.adopt).map((r: any) => Number(r.months))) },
+      standard: { n: toG3.filter((r: any) => !r.adopt).length, median: median(toG3.filter((r: any) => !r.adopt).map((r: any) => Number(r.months))) },
+    },
+    synthetic: rows.some((r: any) => r.synthetic),
+    projects,
   };
 }

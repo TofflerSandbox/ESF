@@ -5,7 +5,7 @@
    funnel as the hero, investment against strategic priorities, the funding handoff, and a short owner-assigned
    decision list. Data hygiene moves to its own page, grouped by PM. */
 import type { PGlite } from '@electric-sql/pglite';
-import { AS_OF } from './config.js';
+import { AS_OF, FORUM_SEAT } from './config.js';
 import { PHASES } from './domain.js';
 
 const MONTH = 30.44 * 864e5;
@@ -122,7 +122,7 @@ export async function homeData(db: PGlite, fy: number, ready: Ready) {
   const endingRows = liveRows.filter((r: any) => r.pop_end && new Date(r.pop_end) >= AS_OF && new Date(r.pop_end) <= in90 && !['COMMITTED', 'ACTIVE'].includes(pathOf.get(r.id)?.status));
   const byTitle = (r: any) => ({ esh_id: r.esh_id, title: r.title });
   const decisions = [
-    ...readyHere.slice(0, 5).map(r => ({ kind: 'READY', when: asOf, owner: r.gate >= 3 ? 'Gate authority (DCG)' : r.gate === 2 ? 'J68 Director + J8' : 'J68 Director',
+    ...readyHere.slice(0, 5).map(r => ({ kind: 'READY', when: asOf, owner: r.gate >= 3 ? FORUM_SEAT : r.gate === 2 ? 'J68 Director + J8' : 'J68 Director',
       text: `Gate ${r.gate} decision — every criterion is closed`, link: '#/p/' + r.esh_id, ...r })),
     ...(readyHere.length > 5 ? [{ kind: 'READY', when: asOf, owner: 'Gate authorities', text: `${readyHere.length - 5} more projects are ready for a gate decision`, link: '#/board', esh_id: null, title: null }] : []),
     ...(holds.length ? [{ kind: 'HOLD', when: asOf, owner: 'Sponsors + J8', text: `${holds.length} project${holds.length === 1 ? ' is' : 's are'} on HOLD awaiting a non-waivable criterion`,

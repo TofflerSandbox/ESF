@@ -213,7 +213,8 @@ export async function seedPeople(tx: Transaction, seed: number, asOf: Date, scen
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true)`, [i.pid, i.org, i.series, SERIES[i.series], i.headcount, i.change, i.course, i.tpct, i.timing, i.union, i.go ? iso(i.go) : null]);
   for (const s of screens)
     await tx.query(`INSERT INTO change_screen (project_id, works_differently, change_types, who, people_band, beyond_one_org, training, bargaining_unit, notes, screened_by, screened_at, j1_read, j1_note, j1_by, j1_at, synthetic)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,'PM (at intake)',$9,$10,NULL,$11,$12,true)`,
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,'PM (at intake)',$9,$10,NULL,$11,$12,true)
+      ON CONFLICT (project_id) DO NOTHING`,   // a screen a real user answered stays as it is
       [s.pid, s.works, s.types, s.who, s.pb, s.beyond, s.training, s.bu, iso(s.at), s.read, s.read ? 'J1 Human Capital Transformation' : null, s.read ? iso(add(s.at, 6)) : null]);
   for (const [pid, pcts] of adoption) {
     const p = projects.find(x => x.id === pid);

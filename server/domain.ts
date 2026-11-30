@@ -1,5 +1,5 @@
 /* Reference data and ESF rules shared by importer and API. */
-import { config } from './config.js';
+import { config, FORUM } from './config.js';
 
 export const PHASES = [
   { n: 0, short: 'Stage 0', name: 'Intake', design: [0.7, 1] },
@@ -15,14 +15,24 @@ export const PHASES = [
     `owner: 'SPONSOR'` rows are the sponsoring organization's own commitments: the sponsor signs them in the Hub (or the admin records them).
     `proposal: true` rows are Hub proposals to the ESF, not yet ESF policy: flagged in the UI, and only a gate authority can waive one. */
 export type CritOwner = 'J68' | 'J1' | 'SPONSOR';
-export const CRITERIA: Record<number, { t: string; hard?: boolean; owner?: CritOwner; proposal?: boolean }[]> = {
+/** `lane: 'ADOPT'` rows apply only to adopt-lane projects: with the Gate 0 rows they make up Gate A. Append new rows at the end of a gate,
+    so existing (gate, ord) keys stay stable. */
+export const CRITERIA: Record<number, { t: string; hard?: boolean; owner?: CritOwner; proposal?: boolean; lane?: 'ADOPT' }[]> = {
   0: [{ t: 'Co-sponsor named (signed LOI)', hard: true, owner: 'SPONSOR' }, { t: 'Problem statement scoped' }, { t: 'Value path declared' }, { t: 'ROM estimate provided' }, { t: 'No disqualifying duplication' },
-      { t: 'J1 workforce screening and staffing plan', owner: 'J1' }],
-  1: [{ t: 'JHU-APL TRA fully satisfactory (5/5)', hard: true }, { t: 'Value hypothesis validated on DLA data' }, { t: 'CONOPS operationally realistic' }, { t: 'Final S&T report delivered' }, { t: 'Co-sponsor reaffirms commitment', owner: 'SPONSOR' }],
+      { t: 'J1 workforce screening and staffing plan', owner: 'J1' },
+      // Gate A (adopt lane): what Gate 1 would have proven, in a form a proven product or scale-out can show in 30 days
+      { t: 'Adopt-lane basis documented: proven product, scale-out or urgent need', proposal: true, lane: 'ADOPT' },
+      { t: 'Sponsor SES signature at entry', hard: true, owner: 'SPONSOR', proposal: true, lane: 'ADOPT' },
+      { t: 'J6 zero trust screening and authorization path (reciprocity where possible)', hard: true, proposal: true, lane: 'ADOPT' },
+      { t: 'J7 contracting route and conflict-of-interest check', hard: true, proposal: true, lane: 'ADOPT' },
+      { t: 'J8 cost and benefit estimate', proposal: true, lane: 'ADOPT' },
+      { t: 'Pilot measures set and time box agreed (6 months or less)', hard: true, proposal: true, lane: 'ADOPT' }],
+  1: [{ t: 'JHU-APL TRA fully satisfactory (5/5)', hard: true }, { t: 'Value hypothesis validated on DLA data' }, { t: 'CONOPS operationally realistic' }, { t: 'Final S&T report delivered' }, { t: 'Co-sponsor reaffirms commitment', owner: 'SPONSOR' },
+      { t: 'J6 zero trust screening complete', proposal: true }],
   2: [{ t: 'PRR passed (SRR→PRR complete)' }, { t: 'J8 Finance ROI certification in writing', hard: true }, { t: 'Transition path formally declared' }, { t: 'Co-sponsor written reaffirmation', owner: 'SPONSOR' }, { t: 'Contracting, Finance, RM, J6 on record' },
       { t: 'J1 workforce readiness check (CM Impact Assessment)', owner: 'J1' }],
   3: [{ t: 'Signed funding commitment — SES level', hard: true, owner: 'SPONSOR' }, { t: 'Multi-site deployment with real users (≥2)' }, { t: 'J6 ATO plan approved' }, { t: 'J6 sandbox connectivity established' }, { t: 'OGC/J7 bridge eligibility documented' },
-      { t: 'Change management statement on the DCG brief (J1)', owner: 'J1' },
+      { t: `Change management statement on the ${FORUM} brief (J1)`, owner: 'J1' },
       { t: 'Transition pathway committed: named receiving organization, funding line and POM year', owner: 'SPONSOR', proposal: true }],
   4: [{ t: 'Operational owner formal acceptance', owner: 'SPONSOR' }, { t: 'J7 contract closeout / novation confirmed', hard: true }, { t: 'Funding mechanism active' }, { t: 'Performance review schedule established' }, { t: 'Lessons learned documented' },
       { t: 'Workforce absorption confirmed (J1)', owner: 'J1' }],
@@ -35,9 +45,28 @@ export const GATES = [
   { gate: 0, name: 'Gate 0 — Intake', question: 'Is there a real DLA problem and a committed co-sponsor?', authority: 'J68 Director', from: 0, to: 1 },
   { gate: 1, name: 'Gate 1 — Feasibility', question: 'Is it technically feasible and is the value hypothesis real?', authority: 'J68 Director + SES co-sponsor', from: 1, to: 2 },
   { gate: 2, name: 'Gate 2 — Prototype', question: 'Does the prototype work, and is the ROI certified with a named funding path?', authority: 'J68 Director + J8 Finance', from: 2, to: 3 },
-  { gate: 3, name: 'Gate 3 — Funding commitment', question: 'Will an SES sign to fund deployment, and is it ready to run on DLA systems?', authority: 'SES / GOFO (DCG)', from: 3, to: 4 },
-  { gate: 4, name: 'Gate 4 — Enterprise handoff', question: 'Has the operational owner accepted it, with funding running and J68 money closed out?', authority: 'Operational owner + DCG', from: 4, to: 5 },
+  { gate: 3, name: 'Gate 3 — Funding commitment', question: 'Will an SES sign to fund deployment, and is it ready to run on DLA systems?', authority: `${FORUM} (sponsor SES signs)`, from: 3, to: 4 },
+  { gate: 4, name: 'Gate 4 — Enterprise handoff', question: 'Has the operational owner accepted it, with funding running and J68 money closed out?', authority: `Operational owner + ${FORUM}`, from: 4, to: 5 },
 ] as const;
+
+/** The adopt lane (governance straw man, a Hub proposal): Gate A combines Gates 0 and 1; the pilot runs in Phase III. */
+export type Pathway = 'STANDARD' | 'ADOPT';
+export const ADOPT_BASIS = {
+  PROVEN_PRODUCT: 'Proven product',
+  SCALE_OUT: 'Scale-out of a capability already at scale',
+  URGENT_NEED: 'Urgent operational need',
+} as const;
+export type AdoptBasis = keyof typeof ADOPT_BASIS;
+export const GATE_A = { name: 'Gate A — Adopt lane entry', question: 'Is this proven elsewhere, with a sponsor SES signed and an authorization path?', authority: 'J68 Director + sponsor SES' };
+/** Designed months per phase on the adopt lane: Gate A within 30 days, a pilot of up to 6 months. */
+export const ADOPT_DESIGN: Record<number, readonly [number, number]> = { 0: [0.5, 1], 3: [3, 6] };
+export const designFor = (phase: number, pathway?: string | null): readonly [number, number] =>
+  (pathway === 'ADOPT' && ADOPT_DESIGN[phase]) || (PHASES[phase].design as readonly [number, number]);
+/** Where an adopt-lane project re-enters the standard path after a pilot that misses its measures. */
+export const REROUTE_PHASE = 1;
+/** SQL predicate: criterion `d` applies to project `p` (adopt-lane rows only on adopt-lane projects). */
+export const LANE_OK = `(d.lane = 'ALL' OR p.pathway = d.lane)`;
+export const laneOk = (d: { lane?: string }, p: { pathway?: string }) => !d.lane || d.lane === 'ALL' || d.lane === p.pathway;
 
 /** Why a project left the pipeline before scale. Recorded with each SUNSET / DESCOPE gate decision. */
 export const EXIT_REASONS = {

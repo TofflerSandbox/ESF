@@ -3,12 +3,12 @@ import { api } from '../api';
 import { useMeta } from '../App';
 import { Card, ErrorBox, Help, Loading, PH_SHORT, PhaseChip, SCORE_COL, d10, go, sup, useAsync } from '../ui';
 
-const J1_ROLE = ['Screening & staffing plan', '', 'Workforce readiness check', 'Change management statement (DCG brief)', 'Workforce absorption'];
+const J1_ROLE = ['Screening & staffing plan', '', 'Workforce readiness check', 'Change management statement (senior forum brief)', 'Workforce absorption'];
 const TIMING: Record<string, string> = { BEFORE_GO_LIVE: 'before go-live', AT_GO_LIVE: 'at go-live', AFTER_GO_LIVE: 'after go-live' };
 
 /** One-paragraph primers behind the "?" next to each section title. */
 const PRIMER = {
-  gates: <>Four of the five ESF gates include a criterion that only J1 can close. <b>Gate 0:</b> J1 screens the staffing plan. <b>Gate 2:</b> J1 runs the Change Management Impact Assessment, a workforce readiness check. <b>Gate 3:</b> J1 adds the change management statement to the DCG brief. <b>Gate 4:</b> J1 confirms the workforce has absorbed the change. A project can't pass the gate while J1's item is open, so workforce readiness is part of the decision, not an afterthought.</>,
+  gates: <>Four of the five ESF gates include a criterion that only J1 can close. <b>Gate 0:</b> J1 screens the staffing plan. <b>Gate 2:</b> J1 runs the Change Management Impact Assessment, a workforce readiness check. <b>Gate 3:</b> J1 adds the change management statement to the senior forum brief. <b>Gate 4:</b> J1 confirms the workforce has absorbed the change. A project can't pass the gate while J1's item is open, so workforce readiness is part of the decision, not an afterthought.</>,
   coming: <>Projects heading for deployment, grouped by when they go live and touch real people. Each one shows how many people are affected (counts under 10 are hidden), which organizations, how much of the training is done, and whether union notice is still needed (that adds 30–60 days). Use the windows to plan J1's support: the next 3 months need action now; later windows are for planning.</>,
   kotter: <>DLA's SES Executive Board adopted <b>Kotter's 8 Accelerators</b> to track senior-leader accountability for change. Each sponsoring senior leader is rated 1 (not started) to 5 (consistently demonstrated) on each accelerator. The bars show how scores spread across all leaders, never individuals. The export is a feed for HCT's Enterprise Change Readiness Dashboard.</>,
   sustain: <>Did the change stick? For projects already at scale, the share of the intended users actually using the new capability 30, 90 and 180 days after go-live, alongside whether training happened before or after launch. Low adoption at 180 days means the workforce never fully absorbed the change.</>,

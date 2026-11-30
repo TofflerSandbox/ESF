@@ -22,7 +22,7 @@ const CHANGE_ONE: Record<string, string> = {
   REVIEW: 'Realization review held', LINK: 'Overlap reviewed', DECISION: 'Senior leader decision', DATACALL: 'Data call update', BOARD: 'Gate board scheduled', FUNDING: 'Funding line',
 };
 const iso = (v: any) => (v instanceof Date ? v.toISOString() : String(v ?? ''));
-const OUT: Record<string, string> = { PASS: 'passed', HOLD: 'put on hold', SUNSET: 'sunset', DESCOPE: 'descoped' };
+const OUT: Record<string, string> = { PASS: 'passed', HOLD: 'put on hold', SUNSET: 'sunset', DESCOPE: 'descoped', REROUTE: 'returned to the standard path' };
 
 /**
  * "What's new": everything that changed since the user's previous visit, from the records themselves
@@ -85,7 +85,7 @@ export function registerChanges(app: FastifyInstance, db: PGlite, deps: { wrap: 
 
     for (const r of await q(`SELECT l.kind, l.created_at, l.created_by, p.esh_id, p.title, b.esh_id b_esh, b.title b_title FROM project_link l
         JOIN project p ON p.id = l.a_id JOIN project b ON b.id = l.b_id WHERE l.created_at >= $1::date AND l.created_by <> $2${W}`, Pd()))
-      out.push({ kind: 'LINK', at: iso(r.created_at).slice(0, 10), ...pj(r), what: `${r.kind === 'NOT_RELATED' ? 'Dismissed overlap with' : `Linked as ${r.kind.toLowerCase().replace('_', '-')} of`} ${r.b_esh}`, by: r.created_by,
+      out.push({ kind: 'LINK', at: iso(r.created_at).slice(0, 10), ...pj(r), what: `${r.kind === 'NOT_RELATED' ? 'Dismissed overlap with' : r.kind === 'PLANNED' ? 'Marked a planned overlap with' : `Linked as ${r.kind.toLowerCase().replace('_', '-')} of`} ${r.b_esh}`, by: r.created_by,
         tone: r.kind === 'DUPLICATE' ? 'warn' : undefined });
 
     if (!scope) {

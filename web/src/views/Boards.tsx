@@ -4,8 +4,8 @@ import { useMeta } from '../App';
 import { Card, ErrorBox, Help, Loading, PH_COL, PH_SHORT, d10, go, useAsync } from '../ui';
 import { Brief } from './Brief';
 
-const OUT_COL: Record<string, string> = { PASS: '#2F7D5C', HOLD: '#C9A961', SUNSET: '#CE0F3E', DESCOPE: '#8A8378' };
-const OUT_L: Record<string, string> = { PASS: 'Passed', HOLD: 'On hold', SUNSET: 'Sunset', DESCOPE: 'Descoped' };
+const OUT_COL: Record<string, string> = { PASS: '#2F7D5C', HOLD: '#C9A961', SUNSET: '#CE0F3E', DESCOPE: '#8A8378', REROUTE: '#3F90CB' };
+const OUT_L: Record<string, string> = { PASS: 'Passed', HOLD: 'On hold', SUNSET: 'Sunset', DESCOPE: 'Descoped', REROUTE: 'Returned to standard path' };
 const fmt = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /** Gate boards: schedule a board, build its docket from projects that are ready, decide in the meeting, keep minutes and actions. */
@@ -61,14 +61,15 @@ function BoardRow({ b }: { b: any }) {
 }
 
 function NewBoard({ onDone }: { onDone: (id: number) => void }) {
+  const forum = useMeta().forum;
   const [b, setB] = useState({ title: 'J68 Portfolio Review Board', board_date: '', authority: 'J68 Director', location: 'J68 conference room / Teams', gates: [0, 1, 2] as number[] });
   const [err, setErr] = useState<string | null>(null);
-  const preset = (kind: 'J68' | 'DCG') => setB(kind === 'J68' ? { ...b, title: 'J68 Portfolio Review Board', authority: 'J68 Director', gates: [0, 1, 2] } : { ...b, title: 'DCG Senior Investment Review', authority: 'Gate Authority (DCG)', location: 'HQ DLA', gates: [3, 4] });
+  const preset = (kind: 'J68' | 'FORUM') => setB(kind === 'J68' ? { ...b, title: 'J68 Portfolio Review Board', authority: 'J68 Director', gates: [0, 1, 2] } : { ...b, title: `${forum} — Senior Investment Review`, authority: `Gate Authority (${forum})`, location: 'HQ DLA', gates: [3, 4] });
   return (
     <Card title="Schedule a board">
       {err && <div className="banner err">{err}</div>}
       <div className="form">
-        <div className="tabs"><button onClick={() => preset('J68')}>J68 board (Gates 0–2)</button><button onClick={() => preset('DCG')}>DCG board (Gates 3–4)</button></div>
+        <div className="tabs"><button onClick={() => preset('J68')}>J68 board (Gates 0–2, Gate A)</button><button onClick={() => preset('FORUM')}>{forum} (Gates 3–4)</button></div>
         <input placeholder="Title" value={b.title} onChange={e => setB({ ...b, title: e.target.value })} />
         <input type="date" value={b.board_date} onChange={e => setB({ ...b, board_date: e.target.value })} />
         <input placeholder="Decision authority" value={b.authority} onChange={e => setB({ ...b, authority: e.target.value })} />
@@ -112,7 +113,7 @@ export function Board({ id }: { id: number }) {
         {d.items.map((it: any) => <DocketItem key={it.esh_id} it={it} run={run && b.status !== 'CANCELLED'} boardId={id} exitReasons={d.exitReasons} onDone={(t: string, ok = true) => { setMsg({ ok, t }); if (ok) reload(); }} />)}
         {run && b.status === 'SCHEDULED' && d.candidates.length > 0 && (
           <div className="dock-add"><span className="sub">Also ready for a decision:</span>
-            {d.candidates.slice(0, 12).map((c: any) => <button key={c.esh_id} className="chip-btn" onClick={() => call(() => api(`/boards/${id}/items`, { method: 'POST', body: { esh: c.esh_id } }), 'Added to the docket')}>+ G{c.gate} {c.title.slice(0, 40)}</button>)}</div>
+            {d.candidates.slice(0, 12).map((c: any) => <button key={c.esh_id} className="chip-btn" onClick={() => call(() => api(`/boards/${id}/items`, { method: 'POST', body: { esh: c.esh_id } }), 'Added to the docket')}>+ {c.pathway === 'ADOPT' && c.gate === 0 ? 'Gate A' : `G${c.gate}`} {c.title.slice(0, 40)}</button>)}</div>
         )}
       </Card>
 
@@ -154,7 +155,7 @@ function DocketItem({ it, run, boardId, exitReasons, onDone }: { it: any; run: b
   return (
     <div className="dock">
       <span className="dock-n">{it.ord}</span>
-      <span className="tag" style={{ color: '#fff', background: PH_COL[ph] }}>G{it.gate}</span>
+      <span className="tag" style={{ color: '#fff', background: PH_COL[ph] }}>{it.pathway === 'ADOPT' && it.gate === 0 ? 'GA' : `G${it.gate}`}</span>{it.pathway === 'ADOPT' && <span className="lane-tag" title="Adopt lane (Hub proposal)">adopt lane</span>}
       <span className="dock-b">
         <a href={'#/p/' + it.esh_id}><b>{it.title}</b></a>
         <span className="sub">{it.esh_id} · {PH_SHORT[ph]} → {PH_SHORT[ph + 1] ?? 'Scale'} · {it.sponsor ?? 'No sponsor'} · PM {it.pm ?? '—'} · criteria {it.done}/{it.total}{it.ready ? ' · ready' : ''}</span>
@@ -190,7 +191,7 @@ export function BoardBook({ id }: { id: number }) {
         <h1>{d.board.title}</h1>
         <p>{fmt(d.board.board_date)} · {d.board.authority}{d.board.location ? ` · ${d.board.location}` : ''}</p>
         <h3>Docket</h3>
-        <ol>{d.items.map((it: any) => <li key={it.esh_id}>Gate {it.gate} — {it.title} ({it.esh_id}) · criteria {it.done}/{it.total}</li>)}</ol>
+        <ol>{d.items.map((it: any) => <li key={it.esh_id}>{it.pathway === 'ADOPT' && it.gate === 0 ? 'Gate A (adopt lane)' : `Gate ${it.gate}`} — {it.title} ({it.esh_id}) · criteria {it.done}/{it.total}</li>)}</ol>
       </div>
       {d.items.map((it: any) => <div key={it.esh_id} className="book-page"><Brief esh={it.esh_id} /></div>)}
     </div>

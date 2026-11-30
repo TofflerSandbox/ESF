@@ -7,6 +7,7 @@ import { HubProposal, SponsorTag } from './Ownership';
 import { ProjectRealization, ProjectValueHistory } from './Realization';
 import { RelatedWork } from './Overlap';
 import { DraftPanel, type DraftKind } from './Drafts';
+import { NextSteps } from './NextSteps';
 import { Card, Chip, ErrorBox, Loading, Locator, OrgLink, PH_COL, PH_NAME, PH_SHORT, ROLE_LABEL, STATUS, STATUS_COL, Syn, VALUE_PATH, VP, d10, money, sup, useAsync } from '../ui';
 
 /** Darker text versions of the status colours, readable on white. */
@@ -48,6 +49,9 @@ export function Record({ esh: arg }: { esh: string }) {
     catch (e: any) { setMsg({ ok: false, t: e.message }); return false; }
   };
   const gate = Math.min(p.esf_phase ?? 0, 4);
+  const adopt = p.pathway === 'ADOPT';
+  // on the adopt lane, Gate A is Gates 0 and 1 in one review; the pilot runs in Phase III toward the normal Gate 3
+  const gName = adopt && gate === 0 ? 'Gate A' : `Gate ${gate}`;
   const crits = r.criteria.filter((c: any) => c.gate === gate);
   const live = p.esf_status === 'ACTIVE' || p.esf_status === 'HOLD';
   const program = meta.programs.find(x => x.code === p.program_code);
@@ -66,7 +70,7 @@ export function Record({ esh: arg }: { esh: string }) {
   const F = (...fields: string[]) => (fields.some(f => filled.has(f)) ? <Syn /> : null);
 
   // tabs: the gate tab is the scorecard while live, realization once at scale, absent after an exit
-  const gateTab = live ? `Gate ${gate}` : p.esf_status === 'AT_SCALE' ? 'Realization' : null;
+  const gateTab = live ? gName : p.esf_status === 'AT_SCALE' ? 'Realization' : null;
   const tab = tabSel && (tabSel !== 'gate' || gateTab) ? tabSel : gateTab ? 'gate' : 'overview';
   const setTab = (k: string) => { setTabSel(k); history.replaceState(null, '', `#/p/${esh}/${k}`); };
   const closedN = crits.filter((c: any) => c.status !== 'PENDING').length;
@@ -78,8 +82,8 @@ export function Record({ esh: arg }: { esh: string }) {
   const toGate = <button className="linkbtn" onClick={() => setTab('gate')}>Open the scorecard →</button>;
   const nextStep: ReactNode = !live ? null
     : p.esf_status === 'HOLD' ? <>On hold. Close the non-waivable criterion named in the hold, then return to the board. {toGate}</>
-    : openOwn.length === 0 ? <>Every Gate {gate} criterion is closed. It is ready for the gate authority. {toGate}</>
-    : <>{openOwn.length} of {crits.length} Gate {gate} criteria still open. Next: <b>{openOwn[0].text}</b>{openOwn[0].owner === 'SPONSOR' ? ' (the sponsor signs)' : openOwn[0].owner === 'J1' ? ' (J1 closes it)' : ''}.
+    : openOwn.length === 0 ? <>Every {gName} criterion is closed. It is ready for the gate authority. {toGate}</>
+    : <>{openOwn.length} of {crits.length} {gName} criteria still open. Next: <b>{openOwn[0].text}</b>{openOwn[0].owner === 'SPONSOR' ? ' (the sponsor signs)' : openOwn[0].owner === 'J1' ? ' (J1 closes it)' : ''}.
       {gate >= 2 && !committed ? ' No transition pathway is committed yet.' : ''} {toGate}</>;
 
   const PathwaysCard = () => (
@@ -152,8 +156,15 @@ export function Record({ esh: arg }: { esh: string }) {
               style={{ background: phCol, color: phIdx === 5 && !exited ? '#16233C' : '#fff' }}>
               <span className="fl">ESF phase{p.esf_source === 'SUGGESTED' ? ' · suggested' : ''}</span>
               <span className="fv">{exited ? `${p.esf_status === 'SUNSET' ? 'Sunset' : 'Descoped'} at ${PH_SHORT[phIdx]}` : PH_SHORT[phIdx]}{p.esf_status === 'HOLD' ? ' · on hold' : ''}</span>
-              <span className="fs">{exited ? 'Managed exit' : PH_NAME[phIdx]}</span>
+              <span className="fs">{exited ? 'Managed exit' : adopt && phIdx === 3 ? 'Adopt-lane pilot' : PH_NAME[phIdx]}</span>
             </a>
+            {r.lane && (
+              <a className={'fact lane' + (adopt ? '' : ' off')} href="#/gates" title="The adopt lane: a Hub proposal from the governance straw man, not yet ESF policy">
+                <span className="fl">Adopt lane · Hub proposal</span>
+                <span className="fv">{meta.adoptBasis[r.lane.basis] ?? r.lane.basis}</span>
+                <span className="fs">{r.lane.returned_at ? `Returned to the standard path ${d10(r.lane.returned_at)}` : exited ? 'Stopped after its pilot' : gate === 0 ? 'Gate A: Gates 0 and 1 in one review' : phIdx === 3 ? `Pilot of ${r.lane.pilot_months} months or less` : `Through Gate 3 after a ${r.lane.pilot_months}-month pilot`}</span>
+              </a>
+            )}
             <div className="fact sponsor">
               <span className="fl">Sponsor{sponsors.length > 1 ? 's' : ''}</span>
               <span className="fv">{sponsors.length ? sponsors.map((o: any, i: number) => <span key={o.id}>{i > 0 && <span className="sep"> · </span>}<a href={'#/org/' + o.id}>{o.name}</a>{o.synthetic && <span className="synmini" title="Synthetic: filled because the data call left it blank">S</span>}</span>) : <span className="muted">Not named</span>}</span>
@@ -176,7 +187,10 @@ export function Record({ esh: arg }: { esh: string }) {
         </div>
         <div style={{ textAlign: 'right' }}>
           <Locator phase={p.esf_phase} status={p.esf_status} w={250} />
-          <div style={{ marginTop: 8 }}><button className="btn" onClick={() => (location.hash = '#/brief/' + esh)}>Generate decision brief</button></div>
+          <div style={{ marginTop: 8, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button className="btn ghost" onClick={() => (location.hash = '#/present/p/' + esh)} title="Present this project full screen from the record, in place of slides">Present</button>
+            <button className="btn" onClick={() => (location.hash = '#/brief/' + esh)}>Generate decision brief</button>
+          </div>
         </div>
       </div>
 
@@ -227,7 +241,9 @@ export function Record({ esh: arg }: { esh: string }) {
       {tab === 'overview' && (
         <div className="rgrid">
           <div className="colstack">
-            {nextStep && <Card title="Next step"><div className="nextstep">{nextStep}</div></Card>}
+            {live && p.esf_source === 'CONFIRMED'
+              ? <NextSteps esh={p.esh_id} compact onTab={setTab} onDraft={setDraftOpen} />
+              : nextStep && <Card title="Next step"><div className="nextstep">{nextStep}</div></Card>}
             <RelatedWork esh={p.esh_id} />
             <Card title="Organizations">
               {Object.keys(ROLE_L).map(role => {
@@ -245,6 +261,8 @@ export function Record({ esh: arg }: { esh: string }) {
             </Card>
           </div>
           <div className="colstack">
+            <AdoptLane r={r} live={live} onSave={(b) => act('/lane', 'PUT', b, 'Adopt-lane request saved')} onWithdraw={() => act('/lane', 'DELETE', undefined, 'Adopt-lane request withdrawn')} />
+            <OutsideCustomer r={r} onSave={(b) => act('/customer', 'PUT', b, 'Outside customer saved')} onRemove={() => act('/customer', 'DELETE', undefined, 'Outside customer removed')} />
             <RecordCard />
           </div>
         </div>
@@ -252,13 +270,20 @@ export function Record({ esh: arg }: { esh: string }) {
 
       {tab === 'gate' && (
         <div className="rgrid one">
+          {live && p.esf_source === 'CONFIRMED' && <NextSteps key={r.criteria.map((c: any) => c.status).join('')} esh={p.esh_id} onTab={setTab} onDraft={setDraftOpen} />}
           {live && (
-            <Card title={`Gate ${gate} scorecard — ${crits.filter((c: any) => c.status !== 'PENDING').length}/${crits.length} closed`}
-              right={r.criteria && crits.every((c: any) => c.status === 'MET' || (c.status === 'WAIVED' && !c.non_waivable)) ? <b style={{ color: 'var(--spon)' }}>READY FOR AUTHORITY</b> : <span className="mono">IN WORK</span>}>
+            <Card title={adopt && gate === 0 ? 'Gate A scorecard · Gates 0 and 1 in one review' : adopt && gate === 3 ? 'Gate 3 scorecard · after the adopt-lane pilot' : `Gate ${gate} scorecard`}
+              right={(() => {
+                const closed = crits.filter((c: any) => c.status !== 'PENDING').length;
+                const ready = r.criteria && crits.every((c: any) => c.status === 'MET' || (c.status === 'WAIVED' && !c.non_waivable));
+                return <span className={'stpill ' + (ready ? 'ready' : 'work')} title={`${closed} of ${crits.length} criteria closed`}>
+                  <span className="bar"><i style={{ width: `${crits.length ? 100 * closed / crits.length : 0}%` }} /></span>
+                  {closed}/{crits.length} closed · {ready ? 'Ready for authority' : 'In work'}</span>;
+              })()}>
               {crits.map((c: any) => {
                 const own = c.owner === 'J1' ? r.canJ1 : c.owner === 'SPONSOR' ? r.canSponsor : r.canEdit;
                 const sponsorish = c.owner === 'SPONSOR' || c.proposal;
-                // documents the Hub can draft from the record: the CM Impact Assessment (Gate 2 #6), the CM statement for the DCG brief
+                // documents the Hub can draft from the record: the CM Impact Assessment (Gate 2 #6), the CM statement for the senior forum brief
                 // (Gate 3 #6), and the transition plan (Gate 2 #3 "transition path declared", Gate 3 #7 "pathway committed")
                 const draft: DraftKind | null = c.gate === 2 && c.ord === 6 ? 'cm-impact' : c.gate === 3 && c.ord === 6 ? 'cm-statement'
                   : (c.gate === 2 && c.ord === 3) || (c.gate === 3 && c.ord === 7) ? 'transition-plan' : null;
@@ -268,7 +293,7 @@ export function Record({ esh: arg }: { esh: string }) {
               })}
               {p.esf_source !== 'CONFIRMED' && <div className="note">Criteria can be worked once the phase is confirmed.</div>}
               {gate === 0 && !r.workforce.screen && <div className="note">No change-impact screen yet. The PM answers it under <button className="linkbtn" onClick={() => setTab('people')}>People →</button> so J1 can take its early look.</div>}
-              {r.canDecide && p.esf_source === 'CONFIRMED' && <GateForm gate={gate} onSave={(b) => act('/gates', 'POST', b, 'Gate decision recorded')} />}
+              {r.canDecide && p.esf_source === 'CONFIRMED' && <GateForm gate={gate} label={gName} reroute={adopt && (gate === 0 || gate === 3)} onSave={(b) => act('/gates', 'POST', b, 'Gate decision recorded')} />}
             </Card>
           )}
 
@@ -351,7 +376,7 @@ export function Record({ esh: arg }: { esh: string }) {
           <Card title="Project history">
             <ul className="tl">
               {[...r.phases.map((x: any) => ({ d: x.entered_at, s: x.synthetic, t: <>Entered {PH_SHORT[x.phase]}{x.exited_at ? ` (exited ${d10(x.exited_at)})` : ''}</> })),
-                ...r.gates.map((g: any) => ({ d: g.decided_at, s: g.synthetic, t: <><b>Gate {g.gate} — {g.outcome}</b> · {g.authority}{g.rationale ? ': ' + g.rationale : ''}</> }))]
+                ...r.gates.map((g: any) => ({ d: g.decided_at, s: g.synthetic, t: <><b>{g.lane === 'ADOPT' && g.gate === 0 ? 'Gate A (adopt lane)' : `Gate ${g.gate}`} — {g.outcome === 'REROUTE' ? 'returned to the standard path' : g.outcome}</b> · {g.authority}{g.rationale ? ': ' + g.rationale : ''}</> }))]
                 .sort((a, b) => new Date(a.d).getTime() - new Date(b.d).getTime()).map((e, i) => <li key={i}><span className="d">{d10(e.d)}</span><span>{e.t} <Syn on={e.s} /></span></li>)}
             </ul>
           </Card>
@@ -376,7 +401,7 @@ export function Record({ esh: arg }: { esh: string }) {
 
 const Frag = ({ children }: { children: ReactNode }) => <>{children}</>;
 
-const J1_TOUCH: [number, string][] = [[0, 'Screening & staffing plan'], [2, 'Readiness check'], [3, 'CM statement (DCG brief)'], [4, 'Workforce absorption']];
+const J1_TOUCH: [number, string][] = [[0, 'Screening & staffing plan'], [2, 'Readiness check'], [3, 'CM statement (senior forum brief)'], [4, 'Workforce absorption']];
 const CHANGE_L: Record<string, string> = { NEW_TOOL: 'New tool', PROCESS: 'Process change', ROLE_REDESIGN: 'Role redesign' };
 const TIMING_L: Record<string, string> = { BEFORE_GO_LIVE: 'before go-live', AT_GO_LIVE: 'at go-live', AFTER_GO_LIVE: 'after go-live' };
 
@@ -554,7 +579,7 @@ function CriterionRow({ c, canEdit, canClose = canEdit, canWaive = canEdit && !c
   );
 }
 
-function GateForm({ gate, onSave }: { gate: number; onSave: (b: any) => Promise<boolean> }) {
+function GateForm({ gate, label = `Gate ${gate}`, reroute = false, onSave }: { gate: number; label?: string; reroute?: boolean; onSave: (b: any) => Promise<boolean> }) {
   const meta = useMeta();
   const [outcome, setOutcome] = useState('PASS');
   const [rationale, setRationale] = useState('');
@@ -563,15 +588,92 @@ function GateForm({ gate, onSave }: { gate: number; onSave: (b: any) => Promise<
   const stop = outcome === 'SUNSET' || outcome === 'DESCOPE';
   return (
     <div className="decide">
-      <div className="lbl">Record Gate {gate} decision</div>
+      <div className="lbl">Record {label} decision</div>
       <div className="inline-form">
-        <select value={outcome} onChange={e => setOutcome(e.target.value)}>{['PASS', 'HOLD', 'DESCOPE', 'SUNSET'].map(s => <option key={s}>{s}</option>)}</select>
+        <select value={outcome} onChange={e => setOutcome(e.target.value)}>{['PASS', 'HOLD', 'DESCOPE', 'SUNSET', ...(reroute ? ['REROUTE'] : [])].map(s =>
+          <option key={s} value={s}>{s === 'REROUTE' ? 'RETURN TO STANDARD PATH' : s}</option>)}</select>
         {stop && <select value={reason} onChange={e => setReason(e.target.value)} aria-label="Why it stopped"><option value="">Why it stopped…</option>{Object.entries(meta.exitReasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         {stop && <select value={tech} onChange={e => setTech(e.target.value)} aria-label="Technical result"><option value="">Did it work technically?…</option>{Object.entries(meta.techResults).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
         <input placeholder="Rationale (required)" value={rationale} onChange={e => setRationale(e.target.value)} />
         <button className="btn sm" onClick={async () => { if (await onSave({ outcome, rationale, ...(stop ? { exit_reason: reason || undefined, technical_result: tech || undefined } : {}) })) setRationale(''); }}>Record decision</button>
       </div>
     </div>
+  );
+}
+
+/** The adopt lane (a Hub proposal from the governance straw man): requested at intake, decided at Gate A, proven in a time-boxed pilot. */
+function AdoptLane({ r, live, onSave, onWithdraw }: { r: any; live: boolean; onSave: (b: any) => Promise<boolean>; onWithdraw: () => Promise<boolean> }) {
+  const meta = useMeta();
+  const p = r.project, l = r.lane;
+  const atIntake = live && p.esf_phase === 0 && p.esf_source === 'CONFIRMED';
+  const [open, setOpen] = useState(false);
+  const [b, setB] = useState({ basis: l?.basis ?? 'PROVEN_PRODUCT', basis_note: l?.basis_note ?? '', pilot_months: l?.pilot_months ?? 6, measures: l?.measures ?? '', need_by: l?.need_by ? d10(l.need_by) : '' });
+  if (!l && !(atIntake && r.canEdit)) return null;
+  const s = (k: string) => (e: any) => setB({ ...b, [k]: k === 'pilot_months' ? Number(e.target.value) : e.target.value });
+  const form = (
+    <div className="form lane-form">
+      <label>Why it qualifies<select value={b.basis} onChange={s('basis')}>{Object.entries(meta.adoptBasis).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label>{b.basis === 'PROVEN_PRODUCT' ? 'The product, and where it already runs' : b.basis === 'SCALE_OUT' ? 'Where it is already at scale in DLA' : 'The documented need'}
+        <input value={b.basis_note} onChange={s('basis_note')} /></label>
+      {b.basis === 'URGENT_NEED' && <label>Must be met by<input type="date" value={b.need_by} onChange={s('need_by')} /></label>}
+      <label>Pilot time box<select value={b.pilot_months} onChange={s('pilot_months')}>{[3, 4, 5, 6].map(m => <option key={m} value={m}>{m} months</option>)}</select></label>
+      <label>What the pilot must show<textarea rows={2} value={b.measures} onChange={s('measures')} /></label>
+      <div className="row">
+        <button className="btn sm" onClick={async () => { if (await onSave({ ...b, basis_note: b.basis_note || undefined, measures: b.measures || undefined, need_by: b.need_by || undefined })) setOpen(false); }}>{l ? 'Save' : 'Request the adopt lane'}</button>
+        <button className="btn sm ghost" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </div>
+  );
+  return (
+    <Card title={<>Adopt lane <span className="pill-prop">Hub proposal</span></>} right={l && atIntake && r.canEdit && p.pathway === 'ADOPT' && !open
+      ? <span className="row-gap"><button className="linkbtn" onClick={() => setOpen(true)}>Edit</button><button className="linkbtn" onClick={() => onWithdraw()}>Withdraw</button></span> : undefined}>
+      {!l && !open && <>
+        <div className="note">For work that does not need inventing, only proving at DLA: a proven product, a scale-out of something already at scale, or an urgent need.
+          Gates 0 and 1 become one review (Gate A) within 30 days; a pilot of up to 6 months replaces Phases I–III; Gate 3 is unchanged.
+          The sponsor SES signs at entry, and J6, J7, J8 and J1 checks are never skipped.</div>
+        <button className="btn sm ghost" onClick={() => setOpen(true)}>Request the adopt lane</button>
+      </>}
+      {open && form}
+      {l && !open && <dl className="kv">
+        <dt>Basis</dt><dd>{meta.adoptBasis[l.basis] ?? l.basis}{l.basis_note ? ` · ${l.basis_note}` : ''} <Syn on={l.synthetic} /></dd>
+        {l.need_by && <><dt>Need by</dt><dd>{d10(l.need_by)}</dd></>}
+        <dt>Pilot</dt><dd>{l.pilot_months} months or less{p.pathway === 'ADOPT' && p.esf_phase === 3 ? ' · in progress' : ''}</dd>
+        <dt>Measures</dt><dd>{l.measures ?? <em>not set yet (a Gate A criterion)</em>}</dd>
+        <dt>Requested</dt><dd>{d10(l.requested_at)} by {l.requested_by}</dd>
+        {l.returned_at && <><dt>Returned</dt><dd>To the standard path {d10(l.returned_at)}{l.returned_note ? `: ${l.returned_note}` : ''}</dd></>}
+      </dl>}
+    </Card>
+  );
+}
+
+/** A Service (or other outside) customer behind the DLA sponsor: written demand at Gate 1, an order at Gate 3 (instrument to confirm with OGC and J8). */
+function OutsideCustomer({ r, onSave, onRemove }: { r: any; onSave: (b: any) => Promise<boolean>; onRemove: () => Promise<boolean> }) {
+  const c = r.customer;
+  const [open, setOpen] = useState(false);
+  const [b, setB] = useState({ customer: c?.customer ?? '', demand_on: c?.demand_on ? d10(c.demand_on) : '', order_on: c?.order_on ? d10(c.order_on) : '', instrument: c?.instrument ?? '' });
+  if (!c && !r.canEdit) return null;
+  const s = (k: string) => (e: any) => setB({ ...b, [k]: e.target.value });
+  if (!c && !open) return <div className="note sm"><button className="linkbtn" onClick={() => setOpen(true)}>+ Outside customer</button> (a Service whose need this meets)</div>;
+  return (
+    <Card title={<>Outside customer <span className="pill-prop">Hub proposal</span></>} right={c && r.canEdit && !open
+      ? <span className="row-gap"><button className="linkbtn" onClick={() => setOpen(true)}>Edit</button><button className="linkbtn" onClick={() => onRemove()}>Remove</button></span> : undefined}>
+      {open ? <div className="form lane-form">
+        <label>Customer (the Service’s requirement owner)<input value={b.customer} onChange={s('customer')} /></label>
+        <label>Written demand received (Gate 1)<input type="date" value={b.demand_on} onChange={s('demand_on')} /></label>
+        <label>Order or funding commitment (Gate 3)<input type="date" value={b.order_on} onChange={s('order_on')} /></label>
+        <label>Instrument<input placeholder="To confirm with OGC and J8" value={b.instrument} onChange={s('instrument')} /></label>
+        <div className="row">
+          <button className="btn sm" onClick={async () => { if (await onSave({ customer: b.customer, demand_on: b.demand_on || null, order_on: b.order_on || null, instrument: b.instrument || null })) setOpen(false); }}>Save</button>
+          <button className="btn sm ghost" onClick={() => setOpen(false)}>Cancel</button>
+        </div>
+      </div> : <dl className="kv">
+        <dt>Customer</dt><dd>{c.customer} <Syn on={c.synthetic} /></dd>
+        <dt>Written demand</dt><dd>{c.demand_on ? d10(c.demand_on) : <em>not yet (due at Gate 1)</em>}</dd>
+        <dt>Order</dt><dd>{c.order_on ? d10(c.order_on) : <em>not yet (due at Gate 3)</em>}</dd>
+        <dt>Instrument</dt><dd>{c.instrument ?? <em>to confirm with OGC and J8</em>}</dd>
+        <dt>Signing sponsor</dt><dd>The DLA organization that delivers or contracts for it; return is measured as a sale through the working capital fund.</dd>
+      </dl>}
+    </Card>
   );
 }
 

@@ -13,7 +13,7 @@ const KINDS: Record<DraftKind, { name: string; docType: string; docTitle: string
     banner: 'DRAFT FOR J1 REVIEW', saved: 'CM Impact Assessment filed on the project. Mark the criterion met once J1 has reviewed and signed it.',
   },
   'cm-statement': {
-    name: 'Change management statement', docType: 'CM_STATEMENT', docTitle: 'Change management statement for the DCG brief (drafted from the record)', file: 'CM Statement',
+    name: 'Change management statement', docType: 'CM_STATEMENT', docTitle: 'Change management statement for the senior forum brief (drafted from the record)', file: 'CM Statement',
     banner: 'DRAFT FOR J1 APPROVAL', saved: 'Change management statement filed on the project. Mark the criterion met once J1 has approved it for the brief.',
   },
   'transition-plan': {

@@ -27,7 +27,7 @@ export async function seedOverlap(tx: Transaction, seed: number, asOf: Date) {
     await tx.query(`INSERT INTO project_link (a_id, b_id, kind, note, created_by, created_at, synthetic) VALUES ($1,$2,$3,$4,$5,$6,true) ON CONFLICT DO NOTHING`, [a, b, kind, note, ADMIN, at]);
     return true;
   };
-  const n = { follow: 0, duplicate: 0, related: 0, dismissed: 0 };
+  const n = { follow: 0, duplicate: 0, related: 0, planned: 0, dismissed: 0 };
 
   /* the local flagship's lineage */
   const fl = config.demo?.gate3Flagship?.trim(), pr = config.demo?.gate3Predecessor?.trim();
@@ -51,7 +51,10 @@ export async function seedOverlap(tx: Transaction, seed: number, asOf: Date) {
     const [lo, hi] = p.a.id < p.b.id ? [p.a.id, p.b.id] : [p.b.id, p.a.id];
     const k = p.sameName && bothLive ? r.weighted([30, 25, 0, 45]) : r.weighted([4, 26, 20, 50]);   // duplicate | related | not related | still open
     if (k === 0 && await link(lo, hi, 'DUPLICATE', 'Same effort carried as two records across data calls; keep the later record', when(r))) n.duplicate++;
-    if (k === 1 && await link(lo, hi, 'RELATED', r.pick(['Same supplier base; PMs to share test results', 'Overlapping scope; sponsors agreed to coordinate', 'Complementary: one builds the model, the other fields it']), when(r))) n.related++;
+    // some reviewed overlaps are deliberate: kept on purpose, not duplication
+    if (k === 1 && r.chance(0.35)) {
+      if (await link(lo, hi, 'PLANNED', r.pick(['Deliberate: competing prototypes, down-select at the next gate', 'Planned: qualifying a second source for the same item', 'By design: lab effort and field trial run in parallel']), when(r))) n.planned++;
+    } else if (k === 1 && await link(lo, hi, 'RELATED', r.pick(['Same supplier base; PMs to share test results', 'Overlapping scope; sponsors agreed to coordinate', 'Complementary: one builds the model, the other fields it']), when(r))) n.related++;
     if (k === 2 && await link(lo, hi, 'NOT_RELATED', r.pick(['Similar wording; different item and customer', 'Shared vendor only; unrelated work', 'Different commodity and process']), when(r))) n.dismissed++;
   }
 
@@ -68,5 +71,5 @@ export async function seedOverlap(tx: Transaction, seed: number, asOf: Date) {
       [p.id, crit, `Related-work review in the Hub: ${o.candidates.length} similar project${o.candidates.length === 1 ? '' : 's'} checked, ${o.candidates.filter(c => c.link).length} linked or dismissed, none disqualifying`, ADMIN, when(r)]);
     pass++;
   }
-  console.log({ follow_on_links: n.follow, duplicates_confirmed: n.duplicate, related_links: n.related, dismissed: n.dismissed, stage0_duplication_check: { pass, blocked } });
+  console.log({ follow_on_links: n.follow, duplicates_confirmed: n.duplicate, related_links: n.related, planned_overlaps: n.planned, dismissed: n.dismissed, stage0_duplication_check: { pass, blocked } });
 }

@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { config, ROOT } from '../config.js';
+import { config, ROOT, FORUM_SEAT } from '../config.js';
 import { CRITERIA } from '../domain.js';
 
 let db: PGlite | null = null;
@@ -21,11 +21,18 @@ export async function getDb(): Promise<PGlite> {
 export async function syncReference(q: { query: PGlite['query'] }) {
   for (const [g, list] of Object.entries(CRITERIA))
     for (const [i, c] of list.entries())
-      await q.query(`INSERT INTO criterion_def (gate, ord, text, non_waivable, owner, proposal) VALUES ($1,$2,$3,$4,$5,$6)
-        ON CONFLICT (gate, ord) DO UPDATE SET text = EXCLUDED.text, non_waivable = EXCLUDED.non_waivable, owner = EXCLUDED.owner, proposal = EXCLUDED.proposal`,
-        [+g, i + 1, c.t, !!c.hard, c.owner ?? 'J68', !!c.proposal]);
+      await q.query(`INSERT INTO criterion_def (gate, ord, text, non_waivable, owner, proposal, lane) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (gate, ord) DO UPDATE SET text = EXCLUDED.text, non_waivable = EXCLUDED.non_waivable, owner = EXCLUDED.owner, proposal = EXCLUDED.proposal, lane = EXCLUDED.lane`,
+        [+g, i + 1, c.t, !!c.hard, c.owner ?? 'J68', !!c.proposal, c.lane ?? 'ALL']);
   const hasUsers = (await q.query<{ n: number }>('SELECT count(*)::int n FROM app_user')).rows[0].n > 0;
   if (!hasUsers) return;
+  // the gate authority's seat carries the senior forum's configured name; older records follow a rename
+  const old = (await q.query<{ name: string }>(`SELECT name FROM app_user WHERE role = 'AUTHORITY' AND name LIKE 'Gate Authority (%)' AND name <> $1`, [FORUM_SEAT])).rows;
+  for (const { name } of old) {
+    await q.query('UPDATE app_user SET name = $2 WHERE name = $1', [name, FORUM_SEAT]);
+    await q.query('UPDATE gate_decision SET authority = $2 WHERE authority = $1', [name, FORUM_SEAT]);
+    await q.query('UPDATE gate_board SET authority = $2 WHERE authority = $1', [name, FORUM_SEAT]);
+  }
   await q.query(`INSERT INTO app_user (name, role) VALUES ('J1 Human Capital Transformation','J1') ON CONFLICT (name) DO NOTHING`);
   // One sponsor seat per DLA field activity or J-code that sponsors three or more projects. A position, not a person.
   await q.query(`INSERT INTO app_user (name, role, org_id)

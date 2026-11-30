@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getDb, closeDb, syncReference } from '../db/db.js';
-import { config, ROOT, AS_OF } from '../config.js';
+import { config, ROOT, AS_OF, FORUM_SEAT } from '../config.js';
 import { loadWorkbook, type Sheet } from './workbook.js';
 import {
   ELEMENTS, PROGRAMS, ORG_SEEDS, NULLISH, orgKey, jcode, splitOrgs, programCode, elementCode,
@@ -244,7 +244,7 @@ async function main() {
     report.esfSuggestion = tally;
 
     /* demo users (stand-in for IdP groups) */
-    await tx.query(`INSERT INTO app_user (name, role) VALUES ('J68 Portfolio Admin','ADMIN'), ('Gate Authority (DCG)','AUTHORITY'), ('J1 Human Capital Transformation','J1'), ('Read-only Viewer','VIEWER')`);
+    await tx.query(`INSERT INTO app_user (name, role) VALUES ('J68 Portfolio Admin','ADMIN'), ('${FORUM_SEAT}','AUTHORITY'), ('J1 Human Capital Transformation','J1'), ('Read-only Viewer','VIEWER')`);
     await tx.query(`INSERT INTO app_user (name, role, person_id)
       SELECT DISTINCT pe.name, 'PM', pe.id FROM person pe JOIN project p ON p.pm_id = pe.id ORDER BY pe.name`);
 

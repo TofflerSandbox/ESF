@@ -1,3 +1,4 @@
+import { FORUM } from './config.js';
 /* Reference content for the Enterprise Scaling Framework:
    the Stakeholder Obligation Matrix and the 11 Senior Leader Decisions. */
 
@@ -65,7 +66,7 @@ export const MATRIX: { key: string; actor: string; cells: [Code, string][]; crit
     ['R', 'J1 screens the staffing plan and the workforce the project will touch.'],
     ['—', 'Not required at Gate 1.'],
     ['R', 'J1 runs the Change Management Impact Assessment — the workforce readiness check.'],
-    ['R', 'J1 adds the change management statement to the DCG brief.'],
+    ['R', `J1 adds the change management statement to the ${FORUM} brief.`],
     ['R', 'J1 confirms the workforce has absorbed the change.'],
     ['—', 'Adoption is tracked on the Workforce & change page.']] },
   { key: 'DLA_DIR', actor: 'DLA Director / Deputy', cells: [
@@ -141,22 +142,26 @@ export const DECISIONS: Decision[] = [
     stakes: "J68's ability to demonstrate return on the $250M portfolio in future POM cycles. Option A creates the strongest basis for budget defense." },
 ];
 
-/** Document types the gates require, and which gate criterion each one evidences (gate:ord). */
-export const DOC_TYPES: Record<string, { l: string; gate: number | null; crit: [number, number][] }> = {
-  LOI: { l: 'Letter of Intent (co-sponsor)', gate: 0, crit: [[0, 1]] },
-  PROBLEM: { l: 'Problem statement', gate: 0, crit: [[0, 2]] },
-  STAFFING: { l: 'Staffing plan (J1 screening)', gate: 0, crit: [[0, 6]] },
-  TRA: { l: 'JHU-APL Technology Readiness Assessment', gate: 1, crit: [[1, 1]] },
-  ST_REPORT: { l: 'Final Scientific & Technical Report', gate: 1, crit: [[1, 4]] },
-  PRR: { l: 'PRR minutes', gate: 2, crit: [[2, 1]] },
-  ROI_CERT: { l: 'J8 ROI certification memo', gate: 2, crit: [[2, 2]] },
-  TRANSITION_PLAN: { l: 'Transition plan (Path A / B)', gate: 2, crit: [[2, 3]] },
-  CM_IMPACT: { l: 'Change Management Impact Assessment', gate: 2, crit: [[2, 6]] },
-  GATE3_COMMIT: { l: 'Gate 3 funding commitment (SES-signed)', gate: 3, crit: [[3, 1]] },
-  ATO: { l: 'J6 ATO plan / ATO', gate: 3, crit: [[3, 3]] },
-  CM_STATEMENT: { l: 'Change management statement (DCG brief)', gate: 3, crit: [[3, 6]] },
-  ACCEPTANCE: { l: 'Operational owner acceptance memo', gate: 4, crit: [[4, 1]] },
-  CLOSEOUT: { l: 'J7 closeout / novation confirmation', gate: 4, crit: [[4, 2]] },
-  LESSONS: { l: 'Lessons learned report', gate: 4, crit: [[4, 5]] },
-  OTHER: { l: 'Other', gate: null, crit: [] },
+/** Subject-matter categories for documents, so a reader can pull every financial (or human capital, …) document at once. */
+export const DOC_TAGS = ['PROGRAMMATIC', 'TECHNICAL', 'FINANCIAL', 'HUMAN_CAPITAL', 'CONTRACTING'] as const;
+export type DocTag = typeof DOC_TAGS[number];
+
+/** Document types the gates require, which gate criterion each one evidences (gate:ord), and its categories. */
+export const DOC_TYPES: Record<string, { l: string; gate: number | null; crit: [number, number][]; tags: DocTag[] }> = {
+  LOI: { l: 'Letter of Intent (co-sponsor)', gate: 0, crit: [[0, 1]], tags: ['PROGRAMMATIC'] },
+  PROBLEM: { l: 'Problem statement', gate: 0, crit: [[0, 2]], tags: ['PROGRAMMATIC'] },
+  STAFFING: { l: 'Staffing plan (J1 screening)', gate: 0, crit: [[0, 6]], tags: ['HUMAN_CAPITAL'] },
+  TRA: { l: 'JHU-APL Technology Readiness Assessment', gate: 1, crit: [[1, 1]], tags: ['TECHNICAL'] },
+  ST_REPORT: { l: 'Final Scientific & Technical Report', gate: 1, crit: [[1, 4]], tags: ['TECHNICAL'] },
+  PRR: { l: 'PRR minutes', gate: 2, crit: [[2, 1]], tags: ['TECHNICAL'] },
+  ROI_CERT: { l: 'J8 ROI certification memo', gate: 2, crit: [[2, 2]], tags: ['FINANCIAL'] },
+  TRANSITION_PLAN: { l: 'Transition plan (Path A / B)', gate: 2, crit: [[2, 3]], tags: ['PROGRAMMATIC', 'FINANCIAL'] },
+  CM_IMPACT: { l: 'Change Management Impact Assessment', gate: 2, crit: [[2, 6]], tags: ['HUMAN_CAPITAL'] },
+  GATE3_COMMIT: { l: 'Gate 3 funding commitment (SES-signed)', gate: 3, crit: [[3, 1]], tags: ['FINANCIAL'] },
+  ATO: { l: 'J6 ATO plan / ATO', gate: 3, crit: [[3, 3]], tags: ['TECHNICAL'] },
+  CM_STATEMENT: { l: `Change management statement (${FORUM} brief)`, gate: 3, crit: [[3, 6]], tags: ['HUMAN_CAPITAL'] },
+  ACCEPTANCE: { l: 'Operational owner acceptance memo', gate: 4, crit: [[4, 1]], tags: ['PROGRAMMATIC'] },
+  CLOSEOUT: { l: 'J7 closeout / novation confirmation', gate: 4, crit: [[4, 2]], tags: ['CONTRACTING'] },
+  LESSONS: { l: 'Lessons learned report', gate: 4, crit: [[4, 5]], tags: ['PROGRAMMATIC'] },
+  OTHER: { l: 'Other', gate: null, crit: [], tags: [] },
 };

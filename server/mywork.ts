@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { AS_OF } from './config.js';
 import { gatesData } from './analysis.js';
 import { orgOwnership } from './ownership.js';
+import { nextSteps } from './nextsteps.js';
 
 type Wrap = (fn: (req: FastifyRequest, u: any) => Promise<unknown>) => any;
 /** One thing someone owes the process. `due` drives ordering; `tone` warn = overdue or blocking. */
@@ -51,11 +52,22 @@ export function registerMyWork(app: FastifyInstance, db: PGlite, deps: { wrap: W
       const mine = allProjects.filter((p: any) => myName && p.pm === myName);
       add('ready', 'Ready for a gate decision', 'Every criterion is closed. J68 puts these on a board docket.',
         mine.filter((p: any) => p.ready).map((p: any): Item => ({ esh_id: p.esh_id, title: p.title, what: p.board ? `Gate ${p.gate} · on the ${p.board.title} docket` : `Gate ${p.gate} · not yet on a board docket`, due: p.board?.date ?? null, href: '#/p/' + p.esh_id, tone: 'good' })));
-      add('criteria', 'Criteria to close', 'Evidence still missing at each project’s current gate. Items owned by the sponsor or J1 are theirs to close.',
+      // the first step of each project's ordered next steps: what others must do comes first, with whom to ask
+      const ns = me.person_id ? new Map((await nextSteps(db, { pmId: me.person_id })).rows.map((r: any) => [r.esh_id, r])) : new Map();
+      add('criteria', 'Next steps to clear each gate', 'The first open step at each project’s gate. Items others must close come first: they take longest, so ask now.',
         mine.filter((p: any) => !p.ready && p.status !== 'HOLD').map((p: any): Item => {
-          const own = p.open.filter((c: any) => c.owner === 'J68');
-          return { esh_id: p.esh_id, title: p.title, what: `Gate ${p.gate} · ${p.done} of ${p.total} closed${own.length ? ` · next: ${own[0].text}` : ' · waiting on the sponsor or J1'}${p.late ? ' · past the time planned for its phase' : ''}`, href: '#/p/' + p.esh_id, tone: p.late ? 'warn' : undefined };
-        }), '#/projects?mine=1');
+          const s = (ns.get(p.esh_id) as any)?.steps?.[0];
+          const next = s ? `next: ${s.text}${s.others ? ` · ask ${s.closer.contact ? `${s.closer.contact.name} (${s.closer.label})` : s.closer.label}` : ''}` : 'waiting on the sponsor or J1';
+          return { esh_id: p.esh_id, title: p.title, what: `Gate ${p.gate} · ${p.done} of ${p.total} closed · ${next}${p.late ? ' · past the time planned for its phase' : ''}`, href: '#/p/' + p.esh_id, tone: p.late ? 'warn' : undefined };
+        }), '#/report');
+      if (myName) {
+        const ov = await get('/api/overlaps', me);
+        const LANE: Record<string, string> = { CONCURRENT: 'Concurrent effort', SAME: 'Possibly the same record', PRIOR: 'Prior work to build on' };
+        add('overlaps', 'Overlaps to decide', 'Your project resembles another. Link it (follow-on, duplicate record, related, planned) or dismiss it. Likely overlaps must be decided before Gate 0.',
+          ov.pairs.filter((p: any) => !p.link && p.owner === myName).map((p: any): Item => ({ esh_id: p.a.esh_id, title: p.a.title,
+            what: `${LANE[p.lane]} with ${p.b.esh_id} ${p.b.title.slice(0, 60)}${p.blocks.length ? ' · blocks Gate 0' : ''}`,
+            href: `#/overlaps?review=${p.a.esh_id}:${p.b.esh_id}`, tone: p.blocks.length ? 'warn' : undefined })), '#/overlaps?mode=review&mine=1');
+      }
       add('hold', 'On hold', 'A gate decision put these on HOLD until a non-waivable criterion is met.',
         mine.filter((p: any) => p.status === 'HOLD').map((p: any): Item => ({ esh_id: p.esh_id, title: p.title, what: p.hold_reason ? `On hold: ${p.hold_reason}` : `Gate ${p.gate} · on hold`, href: '#/p/' + p.esh_id, tone: 'warn' })));
       if (call) {
@@ -116,6 +128,10 @@ export function registerMyWork(app: FastifyInstance, db: PGlite, deps: { wrap: W
     }
 
     if (me.role === 'ADMIN') {
+      const ov = await get('/api/overlaps', me);
+      add('overlaps', 'Overlaps holding Gate 0', 'Likely overlaps not yet decided by the PM. The project cannot meet "no disqualifying duplication" until they are.',
+        ov.pairs.filter((p: any) => !p.link && p.blocks.length).map((p: any): Item => ({ esh_id: p.a.esh_id, title: p.a.title,
+          what: `Overlaps ${p.b.esh_id} · PM ${p.owner ?? 'not recorded'}`, href: `#/overlaps?review=${p.a.esh_id}:${p.b.esh_id}`, tone: 'warn' })), '#/overlaps?mode=review');
       add('docket', 'Ready, not on a board docket', 'Every criterion is closed. Add them to the next board for their gate.',
         allProjects.filter((p: any) => p.ready && !p.board).map((p: any): Item => ({ esh_id: p.esh_id, title: p.title, what: `Gate ${p.gate}${G?.gates[p.gate]?.nextBoard ? ` · next board ${fd(G.gates[p.gate].nextBoard.board_date)}` : ' · no board scheduled'}`, href: '#/p/' + p.esh_id + '/gate', tone: G?.gates[p.gate]?.nextBoard ? undefined : 'warn' })), '#/gates');
       if (call) {

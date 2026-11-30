@@ -2,7 +2,7 @@
    Gate 3 flagship story. Realistic gaps on purpose: commitments made without a receiver or POM year, pathways never committed,
    sponsor signatures still outstanding, so the scorecard has something to find. */
 import type { Transaction } from '@electric-sql/pglite';
-import { config } from '../config.js';
+import { config, FORUM } from '../config.js';
 import { PATHWAY_CRIT } from '../domain.js';
 import { rngFor, iso } from './util.js';
 
@@ -113,7 +113,7 @@ async function flagship(tx: Transaction, seed: number, seats: Map<number, string
       [pred.id, `Continued as ${p.esh_id} (local demo story)`]);
   }
 
-  /* the flagship: Phase II from FY26, Gate 2 in June 2026, ready for Gate 3 at the December DCG board */
+  /* the flagship: Phase II from FY26, Gate 2 in June 2026, ready for Gate 3 at the December senior forum */
   await wipe(p.id);
   await phase(p.id, 2, '2025-10-01', '2026-06-18'); await phase(p.id, 3, '2026-06-18', null);
   await gate(p.id, 2, 'PASS', '2026-06-18', 'J68 Director', 'Prototype met custody and security thresholds across three partner nodes; J8 certified the ROI; pathway declared.');
@@ -125,7 +125,7 @@ async function flagship(tx: Transaction, seed: number, seats: Map<number, string
     3: ['J6 ATO plan approved 2026-09-30', pm, '2026-09-30'],
     4: ['J6 sandbox connectivity test passed 2026-08-21', pm, '2026-08-21'],
     5: ['OGC/J7 bridge eligibility memo 2026-10-02', pm, '2026-10-02'],
-    6: ['Change management statement drafted for the DCG brief', 'J1 Human Capital Transformation', '2026-11-04'],
+    6: ['Change management statement drafted for the ${FORUM} brief', 'J1 Human Capital Transformation', '2026-11-04'],
     7: [`Pathway committed: ${sp?.name ?? 'sponsor'} · O&M, ${sp?.name ?? 'sponsor'} — in-transit visibility sustainment line · POM FY2028`, seat, '2026-11-06'],
   };
   for (const [o, [e, by, at]] of Object.entries(g3ev)) await crit(p.id, 3, Number(o), 'MET', e, by, at);
@@ -151,7 +151,7 @@ async function flagship(tx: Transaction, seed: number, seats: Map<number, string
     await tx.query(`INSERT INTO audit_event (at, actor, entity, entity_id, action, before, after, synthetic) VALUES ($1,$2,'project',$3,$4,null,$5,true)`, [at + 'T15:00:00Z', actor, p.esh_id, action, JSON.stringify(after)]);
   const ord = (await q(`SELECT coalesce(max(ord),0)+1 n FROM demo_scenario`))[0].n;
   await tx.query(`INSERT INTO demo_scenario (ord, esh_id, title, story, look_for, track) VALUES ($1,$2,$3,$4,$5,'ESF')`, [ord, p.esh_id, 'A Gate 3 decision the enterprise owns',
-    `${pred ? `Started as ${pred.esh_id}, continued as a follow-on. ` : ''}Ready for Gate 3 at the DCG board: ${sp?.name ?? 'the sponsor'} signed the SES funding commitment in the Hub and committed the transition pathway with a receiver, funding line and POM year.`,
-    'Gate 3 criteria: the sponsor-signed commitment and the Hub proposal. The pathway card. The DCG board docket.']);
+    `${pred ? `Started as ${pred.esh_id}, continued as a follow-on. ` : ''}Ready for Gate 3 at the ${FORUM}: ${sp?.name ?? 'the sponsor'} signed the SES funding commitment in the Hub and committed the transition pathway with a receiver, funding line and POM year.`,
+    'Gate 3 criteria: the sponsor-signed commitment and the Hub proposal. The pathway card. The ${FORUM} docket.']);
   return `${p.esh_id}${pred ? ` (predecessor ${pred.esh_id})` : ''} → Gate 3 ready, docketed`;
 }

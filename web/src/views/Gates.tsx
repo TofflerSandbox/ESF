@@ -6,8 +6,8 @@ import { FreshDot } from '../WhatsNew';
 import { Card, ErrorBox, GroupBars, Loading, PH_COL, d10, exportTable, go, useAsync, ProgramLink } from '../ui';
 import { HubProposal, SponsorTag } from './Ownership';
 
-const OUT_COL: Record<string, string> = { PASS: '#2F7D5C', HOLD: '#C9A961', SUNSET: '#CE0F3E', DESCOPE: '#8A8378' };
-const OUT_L: Record<string, string> = { PASS: 'Passed', HOLD: 'Held', SUNSET: 'Sunset', DESCOPE: 'Descoped' };
+const OUT_COL: Record<string, string> = { PASS: '#2F7D5C', HOLD: '#C9A961', SUNSET: '#CE0F3E', DESCOPE: '#8A8378', REROUTE: '#3F90CB' };
+const OUT_L: Record<string, string> = { PASS: 'Passed', HOLD: 'Held', SUNSET: 'Sunset', DESCOPE: 'Descoped', REROUTE: 'Returned to standard path' };
 type Stage = 'all' | 'preparing' | 'nearly' | 'ready' | 'hold' | 'late';
 const STAGES: { k: Stage; l: string; c: string; tip: string }[] = [
   { k: 'preparing', l: 'Preparing', c: '#3F90CB', tip: 'Working toward the gate, under 75% of its criteria closed' },
@@ -133,7 +133,7 @@ export function Gates({ initial }: { initial?: number }) {
                 const s = STAGES.find(x => x.k === p.stage)!;
                 return (
                   <tr key={p.esh_id} onClick={() => go('#/p/' + p.esh_id)}>
-                    <td className="ttl"><FreshDot esh={p.esh_id} />{p.title}<div className="sub"><ProgramLink code={p.program_code} name={progName(p.program_code)} full /> · <span className="mono">{p.esh_id}</span></div></td>
+                    <td className="ttl"><FreshDot esh={p.esh_id} />{p.title}{p.lane === 'ADOPT' && <span className="lane-tag" title="Adopt lane (Hub proposal)">{sel === 0 ? 'Gate A' : 'Adopt lane'}</span>}<div className="sub"><ProgramLink code={p.program_code} name={progName(p.program_code)} full /> · <span className="mono">{p.esh_id}</span></div></td>
                     <td className="sm"><span className="gx-st" style={{ color: s.c }} title={p.stage === 'hold' ? p.hold_reason ?? '' : s.tip}>{s.l}</span>{p.late && <div className="sub" style={{ color: 'var(--red)' }}>running late</div>}</td>
                     <td><span className="mini-track"><span style={{ width: `${100 * p.done / p.total}%`, background: s.c }} /></span> <span className="mono sm">{p.done}/{p.total}</span></td>
                     <td className="sm">{p.open.length
@@ -151,6 +151,8 @@ export function Gates({ initial }: { initial?: number }) {
           </div>
         </div>
       </div>
+
+      {d.lane?.total > 0 && <AdoptLaneSummary L={d.lane} />}
 
       {/* ── 3. movement through the system ── */}
       <h3 className="gsec">Movement through the system</h3>
@@ -210,5 +212,44 @@ export function Gates({ initial }: { initial?: number }) {
       </div>
       <div className="fine dm" style={{ marginTop: 8 }}>Gate decisions and criteria evidence in this demo are synthetic. Only confirmed projects are counted; unconfirmed ones are in Phase review.</div>
     </div>
+  );
+}
+
+/** The adopt lane (a Hub proposal from the governance straw man): where its projects are, and months from intake to Gate 3 on each path. */
+function AdoptLaneSummary({ L }: { L: any }) {
+  const STAGE: Record<string, string> = { gateA: 'At Gate A', pilot: 'In pilot', past: 'Past Gate 3', returned: 'Returned to standard path', stopped: 'Stopped' };
+  const a = L.toGate3.adopt, s = L.toGate3.standard;
+  const max = Math.max(1, a.median ?? 0, s.median ?? 0);
+  return (
+    <>
+      <h3 className="gsec">The adopt lane <span className="pill-prop">Hub proposal</span>{L.synthetic && <span className="pill-prop" title="Generated for the demo; not findings">synthetic</span>}</h3>
+      <div className="grid2">
+        <Card title="Where adopt-lane projects are">
+          <div className="lane-sum">
+            <div><b>{L.gateA}</b><span>At Gate A</span></div>
+            <div><b>{L.pilot}</b><span>In pilot</span></div>
+            <div style={L.overrun ? { borderLeftColor: '#CE0F3E' } : undefined}><b>{L.overrun}</b><span>Pilot past 1.5× its time box</span></div>
+            <div><b>{L.past}</b><span>Past Gate 3</span></div>
+            <div><b>{L.returned}</b><span>Returned to standard</span></div>
+            <div><b>{L.stopped}</b><span>Stopped</span></div>
+          </div>
+          <table className="list flat rows"><thead><tr><th>Project</th><th>Stage</th><th className="num">Months in phase</th></tr></thead>
+            <tbody>{L.projects.map((p: any) => (
+              <tr key={p.esh_id} onClick={() => go('#/p/' + p.esh_id)}>
+                <td className="ttl">{p.title}<div className="sub mono">{p.esh_id}</div></td>
+                <td className="sm">{STAGE[p.stage] ?? p.stage}{p.overrun && <b style={{ color: 'var(--red)' }}> · over time box</b>}</td>
+                <td className="num mono">{p.stage === 'gateA' || p.stage === 'pilot' ? p.months ?? '—' : '—'}{p.stage === 'pilot' ? ` / ${p.pilot_months}` : ''}</td>
+              </tr>))}</tbody></table>
+        </Card>
+        <Card title="Months from intake to Gate 3, by path">
+          <div className="lane-cmp">
+            <span>Adopt lane <span className="muted">(n={a.n})</span></span><i style={{ width: `${100 * (a.median ?? 0) / max}%`, background: '#F9B018' }} /><b className="mono">{a.median != null ? Math.round(a.median) : '—'}</b>
+            <span>Standard path <span className="muted">(n={s.n})</span></span><i style={{ width: `${100 * (s.median ?? 0) / max}%`, background: '#002060' }} /><b className="mono">{s.median != null ? Math.round(s.median) : '—'}</b>
+          </div>
+          <div className="fine">Median months from entering Stage 0 to passing Gate 3, for projects that have passed Gate 3. By ESF design the standard path takes 33–54 months to Gate 3; the adopt lane is designed for about 7–9.
+            {' '}{L.synthetic ? 'These figures come from synthetic demo data and are not findings.' : ''} The adopt lane is a proposal in the governance straw man, not ESF policy.</div>
+        </Card>
+      </div>
+    </>
   );
 }

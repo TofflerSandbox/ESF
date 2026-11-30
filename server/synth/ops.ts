@@ -3,6 +3,7 @@
 import type { Transaction } from '@electric-sql/pglite';
 import { DOC_TYPES } from '../esfContent.js';
 import { add, iso, rngFor } from './util.js';
+import { FORUM, FORUM_SEAT } from '../config.js';
 
 const FIELDS = ['status_code', 'pop_start', 'pop_end', 'transition_phase', 'transition_type', 'description', 'charter'] as const;
 const d = (v: any) => (v instanceof Date ? iso(v) : v ?? null);
@@ -58,7 +59,7 @@ export async function seedOps(tx: Transaction, seed: number, asOf: Date) {
     WHERE g.synthetic AND g.decided_at > $1::date ORDER BY g.decided_at`, [iso(add(asOf, -183))])).rows;
   const groups = new Map<string, any[]>();
   for (const x of decisions) {
-    const dt = new Date(x.decided_at), kind = x.gate >= 3 ? 'DCG' : 'J68';
+    const dt = new Date(x.decided_at), kind = x.gate >= 3 ? 'FORUM' : 'J68';
     const k = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}:${kind}`;
     groups.set(k, [...(groups.get(k) ?? []), x]);
   }
@@ -66,13 +67,13 @@ export async function seedOps(tx: Transaction, seed: number, asOf: Date) {
   for (const [k, items] of [...groups.entries()].sort()) {
     const [ym, kind] = k.split(':'), r = rngFor(seed, 'board:' + k);
     // the standing board day, but never after today for a board that has already been held
-    const date = new Date(Math.min(new Date(`${ym}-${kind === 'DCG' ? '22' : '14'}T00:00:00Z`).getTime(), add(asOf, -1).getTime()));
+    const date = new Date(Math.min(new Date(`${ym}-${kind === 'FORUM' ? '22' : '14'}T00:00:00Z`).getTime(), add(asOf, -1).getTime()));
     const tally = (o: string) => items.filter(i => i.outcome === o).length;
     const minutes = `${items.length} project${items.length === 1 ? '' : 's'} reviewed. ${tally('PASS')} passed, ${tally('HOLD')} held, ${tally('SUNSET') + tally('DESCOPE')} stopped. ` +
       (tally('HOLD') ? 'Holds are awaiting non-waivable criteria; owners named in the actions below. ' : '') + 'Next board scheduled per the standing calendar.';
     const id = (await tx.query<{ id: number }>(`INSERT INTO gate_board (title, board_date, authority, location, status, minutes, synthetic) VALUES ($1,$2,$3,$4,'HELD',$5,true) RETURNING id`,
-      [`${kind === 'DCG' ? 'DCG Senior Investment Review' : 'J68 Portfolio Review Board'} — ${date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`,
-        iso(date), kind === 'DCG' ? 'Gate Authority (DCG)' : 'J68 Director', kind === 'DCG' ? 'HQ DLA, McNamara Headquarters Complex' : 'J68 conference room / Teams', minutes])).rows[0].id;
+      [`${kind === 'FORUM' ? `${FORUM} — Senior Investment Review` : 'J68 Portfolio Review Board'} — ${date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`,
+        iso(date), kind === 'FORUM' ? FORUM_SEAT : 'J68 Director', kind === 'FORUM' ? 'HQ DLA, McNamara Headquarters Complex' : 'J68 conference room / Teams', minutes])).rows[0].id;
     for (const [i, x] of items.entries()) {
       await tx.query(`INSERT INTO gate_board_item (board_id, project_id, gate, ord, outcome, note) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [id, x.project_id, x.gate, i + 1, x.outcome, x.rationale]);
       if (x.outcome === 'HOLD') await tx.query(`INSERT INTO gate_board_action (board_id, project_id, text, owner, due, done) VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -85,12 +86,12 @@ export async function seedOps(tx: Transaction, seed: number, asOf: Date) {
   const ready = (await tx.query<any>(`SELECT p.id, LEAST(p.esf_phase, 4) gate FROM project p
     WHERE p.esf_status = 'ACTIVE' AND p.esf_source = 'CONFIRMED' AND p.esf_phase < 5 AND NOT EXISTS (
       SELECT 1 FROM criterion_def dd LEFT JOIN criterion_status s ON s.criterion_id = dd.id AND s.project_id = p.id
-      WHERE dd.gate = LEAST(p.esf_phase, 4) AND (s.status IS NULL OR s.status = 'PENDING' OR (dd.non_waivable AND s.status <> 'MET')))`)).rows;
-  for (const [kind, gates, offset] of [['J68', [0, 1, 2], 7], ['DCG', [3, 4], 21]] as const) {
+      WHERE dd.gate = LEAST(p.esf_phase, 4) AND (dd.lane = 'ALL' OR dd.lane = p.pathway) AND (s.status IS NULL OR s.status = 'PENDING' OR (dd.non_waivable AND s.status <> 'MET')))`)).rows;
+  for (const [kind, gates, offset] of [['J68', [0, 1, 2], 7], ['FORUM', [3, 4], 21]] as const) {
     const date = add(asOf, offset);
     const id = (await tx.query<{ id: number }>(`INSERT INTO gate_board (title, board_date, authority, location, status, synthetic) VALUES ($1,$2,$3,$4,'SCHEDULED',true) RETURNING id`,
-      [`${kind === 'DCG' ? 'DCG Senior Investment Review' : 'J68 Portfolio Review Board'} — ${date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`,
-        iso(date), kind === 'DCG' ? 'Gate Authority (DCG)' : 'J68 Director', kind === 'DCG' ? 'HQ DLA, McNamara Headquarters Complex' : 'J68 conference room / Teams'])).rows[0].id;
+      [`${kind === 'FORUM' ? `${FORUM} — Senior Investment Review` : 'J68 Portfolio Review Board'} — ${date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`,
+        iso(date), kind === 'FORUM' ? FORUM_SEAT : 'J68 Director', kind === 'FORUM' ? 'HQ DLA, McNamara Headquarters Complex' : 'J68 conference room / Teams'])).rows[0].id;
     const items = ready.filter((x: any) => (gates as readonly number[]).includes(x.gate));
     for (const [i, x] of items.entries()) await tx.query(`INSERT INTO gate_board_item (board_id, project_id, gate, ord) VALUES ($1,$2,$3,$4)`, [id, x.id, x.gate, i + 1]);
     boards++;
@@ -98,7 +99,7 @@ export async function seedOps(tx: Transaction, seed: number, asOf: Date) {
 
   /* ── 3. senior leader decisions: where each one stands ── */
   const st: [number, string, string, string | null, string | null, string | null][] = [
-    [1, 'DECIDED', 'DLA Deputy Director', 'B', '2026-08-20', 'J68 keeps Gates 0–2; a cross-directorate Senior Investment Review Board, chaired by the DCG, governs Gates 3–4.'],
+    [1, 'DECIDED', 'DLA Deputy Director', 'B', '2026-08-20', 'J68 keeps Gates 0–2; a cross-directorate Senior Investment Review Board, chaired at the senior forum, governs Gates 3–4.'],
     [2, 'IN_REVIEW', "DLA Director's office", null, null, 'Draft charter memo in staffing; J68 operating under Option B until signed.'],
     [3, 'IN_REVIEW', 'DLA OGC', null, null, 'OGC reviewing a standard commitment instrument; opinion expected Q2 FY27.'],
     [4, 'OPEN', 'J8 Finance', null, null, null],

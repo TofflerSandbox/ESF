@@ -19,7 +19,8 @@ export function ProcessMap({ initial }: { initial?: number }) {
   const { data: d } = useAsync(() => api(`/dashboard?fy=${meta.latestFy}`), []);
   const count = (ph: number) => d ? d.esf.filter((r: any) => r.esf_phase === ph && (ph === 5 ? r.esf_status === 'AT_SCALE' : ['ACTIVE', 'HOLD'].includes(r.esf_status))).reduce((a: number, r: any) => a + r.n, 0) : null;
   const s = STAGES[sel];
-  const gateCrit = sel < 5 ? meta.criteria.filter(c => c.gate === sel) : [];
+  const gateCrit = sel < 5 ? meta.criteria.filter(c => c.gate === sel && (c as any).lane !== 'ADOPT') : [];
+  const gateA = meta.criteria.filter(c => c.gate === 0 && (c as any).lane === 'ADOPT');
 
   const item = (it: PMItem, k: number) => (
     <div key={k} className={'pm-item ' + it.kind}>
@@ -84,6 +85,28 @@ export function ProcessMap({ initial }: { initial?: number }) {
       </Card>
 
       <div className="note" style={{ marginTop: 10 }}>Gate criteria the Hub enforces are configured separately and may differ in wording.</div>
+
+      <Card title={<>The adopt lane: an expedited pathway <HubProposal /></>}>
+        <div className="pm-sub">For work that does not need inventing, only proving at DLA: a proven product, a scale-out of a capability already at scale, or an urgent need signed by the sponsor SES. It changes the path, not the commitments that cannot be waived. From the governance straw man; not yet ESF policy.</div>
+        <div className="lane-path">
+          {[
+            { l: 'Stage 0', n: 'Intake', c: PH_COL[0] },
+            { l: 'Gate A', n: 'Gates 0 and 1 in one review, within 30 days', c: '#F9B018', gate: true },
+            { l: 'Phase I', n: 'Skipped', c: PH_COL[1], skip: true },
+            { l: 'Phase II', n: 'Skipped', c: PH_COL[2], skip: true },
+            { l: 'Phase III', n: 'Pilot: up to 6 months, one site, real users', c: PH_COL[3] },
+            { l: 'Gate 3', n: 'Unchanged: sponsor SES signs the funding commitment', c: PH_COL[3], gate: true },
+            { l: 'Phase IV · Stage 5', n: 'Transition and scale, unchanged', c: PH_COL[5] },
+          ].map((x, i) => <div key={i} className={'lp-s' + (x.skip ? ' skip' : '') + (x.gate ? ' gate' : '')} style={{ ['--c' as any]: x.c }}><b>{x.l}</b><span>{x.n}</span></div>)}
+        </div>
+        <div className="pm-cols">
+          <div className="pm-sec"><div className="lbl">Gate A adds to the Gate 0 criteria</div><ol className="lane-ol">{gateA.map(c => <li key={c.id}>{c.text}{c.non_waivable && <b title="Non-waivable"> ◆</b>}</li>)}</ol></div>
+          <div className="pm-sec"><div className="lbl">How it ends</div><ul className="pm-exit">
+            <li>The pilot meets its measures: Gate 3 as normal. Under Option B, the senior forum may decide by paper between meetings.</li>
+            <li>The pilot misses its measures: the project stops, or returns to the standard path at Phase I with its evidence on the record.</li>
+            <li>A pilot past 1.5 times its time box goes before the senior forum.</li></ul></div>
+        </div>
+      </Card>
 
       {(doc || exitIdx != null) && (
         <div className="modal-bg" onClick={() => { setDoc(null); setExitIdx(null); }}>

@@ -1,13 +1,13 @@
 /* Enterprise ownership of R&D: who sponsors what, what they have signed, whether transitions are really committed,
    and whether what was fielded is delivering. Answers the organizational assessment's "it's J68's portfolio" finding
-   by putting each sponsoring organization's record side by side for the DCG.
+   by putting each sponsoring organization's record side by side for the senior forum.
 
    /api/scorecard          one row per sponsoring organization
    /api/transition         every project in Phase II–IV with its pathway, receiver, funding line and POM year
    /api/orgs/:id/ownership one organization's scorecard row and its to-do list (commitments to sign, pathways to commit, benefit reports owed) */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PGlite } from '@electric-sql/pglite';
-import { PATHWAY_CRIT, PHASES } from './domain.js';
+import { PATHWAY_CRIT, PHASES, laneOk } from './domain.js';
 import { roiData } from './roi.js';
 
 type Wrap = (fn: (req: FastifyRequest, u: any) => Promise<unknown>) => any;
@@ -25,11 +25,11 @@ export const READINESS: Record<string, { l: string; c: string; d: string }> = {
 async function load(db: PGlite) {
   const q = (sql: string, p: unknown[] = []) => db.query<any>(sql, p).then(r => r.rows);
   const [projects, sponsors, paths, crits, funding, seats] = await Promise.all([
-    q(`SELECT p.id, p.esh_id, p.title, p.program_code, p.esf_phase, p.esf_status, p.esf_source, pe.name pm FROM project p LEFT JOIN person pe ON pe.id = p.pm_id`),
+    q(`SELECT p.id, p.esh_id, p.title, p.program_code, p.esf_phase, p.esf_status, p.esf_source, p.pathway, pe.name pm FROM project p LEFT JOIN person pe ON pe.id = p.pm_id`),
     q(`SELECT po.project_id, o.id, o.name, o.kind FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.role = 'SPONSOR'`),
     q(`SELECT t.id, t.project_id, t.path, t.status, t.mechanism, t.receiver_org_id, o.name receiver, t.funding_line, t.pom_fy, t.committed_at
        FROM transition_pathway t LEFT JOIN org o ON o.id = t.receiver_org_id ORDER BY t.project_id, CASE t.status WHEN 'ACTIVE' THEN 0 WHEN 'COMMITTED' THEN 1 ELSE 2 END, t.id`),
-    q(`SELECT d.id, d.gate, d.ord, d.text, d.owner, d.proposal, d.non_waivable, s.project_id, coalesce(s.status, 'PENDING') status, s.updated_by, s.evidence
+    q(`SELECT d.id, d.gate, d.ord, d.text, d.owner, d.proposal, d.non_waivable, d.lane, s.project_id, coalesce(s.status, 'PENDING') status, s.updated_by, s.evidence
        FROM criterion_def d LEFT JOIN criterion_status s ON s.criterion_id = d.id`),
     q(`SELECT f.project_id, f.source, f.amount::float amount FROM funding_line f`),
     q(`SELECT org_id, id FROM app_user WHERE role = 'SPONSOR'`),
@@ -49,7 +49,7 @@ async function load(db: PGlite) {
   const sponsorAsks = (p: any) => {
     if (!LIVE.includes(p.esf_status) || p.esf_source !== 'CONFIRMED') return [];
     const gate = Math.min(p.esf_phase ?? 0, 4);
-    const at = defList.filter(d => d.gate === gate);
+    const at = defList.filter(d => d.gate === gate && laneOk(d, p));
     const others = at.filter(d => d.owner !== 'SPONSOR').every(d => closed(p.id, d));
     return at.filter(d => d.owner === 'SPONSOR').map(d => ({ id: d.id, gate, ord: d.ord, text: d.text, proposal: d.proposal, signed: closed(p.id, d),
       by: status.get(`${p.id}:${d.id}`)?.updated_by ?? null, othersClosed: others }));

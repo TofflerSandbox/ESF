@@ -2,8 +2,8 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { PGlite, Transaction } from '@electric-sql/pglite';
 import { z } from 'zod';
 import { audit } from './db/db.js';
-import { AS_OF } from './config.js';
-import { EXIT_REASONS, KOTTER, PATHWAY_CRIT, PHASES, STATUS_LABEL, TECH_RESULTS } from './domain.js';
+import { AS_OF, FORUM } from './config.js';
+import { ADOPT_BASIS, ADOPT_DESIGN, EXIT_REASONS, GATE_A, GATES, KOTTER, LANE_OK, PATHWAY_CRIT, PHASES, REROUTE_PHASE, STATUS_LABEL, TECH_RESULTS } from './domain.js';
 import { healthData, homeData } from './home.js';
 import { roiData } from './roi.js';
 import { exitsData, gatesData } from './analysis.js';
@@ -19,6 +19,8 @@ import { registerMyWork } from './mywork.js';
 import { registerChanges } from './changes.js';
 import { registerDemo } from './demo.js';
 import { registerDrafts } from './drafts.js';
+import { registerSaturation } from './saturation.js';
+import { registerNextSteps } from './nextsteps.js';
 
 type User = { id: number; name: string; role: 'ADMIN' | 'PM' | 'AUTHORITY' | 'VIEWER' | 'J1' | 'SPONSOR'; person_id: number | null; org_id: number | null };
 
@@ -84,6 +86,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
       db.query('SELECT s.ord, s.esh_id, s.title, s.story, s.look_for, s.track, p.title AS project_title FROM demo_scenario s JOIN project p ON p.esh_id = s.esh_id ORDER BY s.ord'),
     ]);
     return { me, latestFy: fy, asOf: AS_OF.toISOString().slice(0, 10), phases: PHASES, statusLabels: STATUS_LABEL,
+      forum: FORUM, gates: GATES, gateA: GATE_A, adoptBasis: ADOPT_BASIS, adoptDesign: ADOPT_DESIGN,
       users: users.rows, elements: elements.rows, programs: programs.rows, pms: pms.rows, criteria: criteria.rows,
       priorities: priorities.rows, fys: fys.rows, lastImport: lastImport.rows[0] ?? null,
       synthetic: { projects: synthetic.rows[0].n }, scenarios: scenarios.rows, kotter: KOTTER, exitReasons: EXIT_REASONS, techResults: TECH_RESULTS, docTypes: DOC_TYPES,
@@ -166,7 +169,8 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
                 (SELECT json_agg(json_build_object('id', o.id, 'name', o.name) ORDER BY o.name) FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR') sponsor_list,
                 (SELECT count(*)::int FROM project_priority pp JOIN priority pri ON pri.id = pp.priority_id AND pri.fy = $1 WHERE pp.project_id = p.id) npri,
                 (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id AND r.exited_at IS NULL) entered_at,
-                (SELECT count(*)::int FROM criterion_status s JOIN criterion_def d ON d.id = s.criterion_id AND d.gate = $2 WHERE s.project_id = p.id AND s.status IN ('MET','WAIVED')) crit_done,
+                (SELECT count(*)::int FROM criterion_status s JOIN criterion_def d ON d.id = s.criterion_id AND d.gate = $2 AND ${LANE_OK} WHERE s.project_id = p.id AND s.status IN ('MET','WAIVED')) crit_done,
+                p.pathway,
                 (SELECT coalesce(sum(amount),0)::float FROM funding_line f WHERE f.project_id = p.id) funding,
                 (SELECT coalesce(sum(annual_value),0)::float FROM value_case v WHERE v.project_id = p.id) value,
                 (p.pop_end IS NOT NULL AND p.pop_end < $3::date AND p.status_code IN ('A','B','C')) lapsed,
@@ -175,7 +179,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
          WHERE ${inFy} AND ${inPhase} ORDER BY p.esh_id`, [fy, gate, asOf]),
       q(`SELECT p.esh_id, p.title, p.program_code, p.esf_status, p.esf_source FROM project p
          WHERE ${inFy} AND p.esf_phase = ${ph} AND p.esf_status IN ('SUNSET','DESCOPED') ORDER BY p.esh_id`),
-      q(`SELECT d.id, d.ord, d.text, d.non_waivable,
+      q(`SELECT d.id, d.ord, d.text, d.non_waivable, d.lane,
                 count(*) FILTER (WHERE s.status = 'MET')::int met, count(*) FILTER (WHERE s.status = 'WAIVED')::int waived
          FROM criterion_def d
          LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id IN (SELECT p.id FROM project p WHERE ${inFy} AND ${inPhase})
@@ -206,7 +210,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     if (f.mine === '1') { const me = await userOf(req); add('p.pm_id = ?', me.person_id ?? -1); }
     const rows = (await db.query(`
       SELECT p.esh_id, p.title, p.element_code, p.program_code, pe.name pm, p.status_code, p.pop_start, p.pop_end,
-             p.esf_phase, p.esf_status, p.esf_source, p.transition_type, p.transition_phase, p.first_fy, p.last_fy,
+             p.esf_phase, p.esf_status, p.esf_source, p.pathway, p.transition_type, p.transition_phase, p.first_fy, p.last_fy,
              (SELECT string_agg(o.name, ' · ' ORDER BY o.name) FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR') sponsors,
              (SELECT json_agg(json_build_object('id', o.id, 'name', o.name) ORDER BY o.name) FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR') sponsor_list,
              (SELECT array_agg(fy ORDER BY fy) FROM project_snapshot s WHERE s.project_id = p.id) fys,
@@ -231,14 +235,14 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
       q('SELECT pri.id, pri.fy, pri.owner, pri.label, pp.synthetic FROM project_priority pp JOIN priority pri ON pri.id = pp.priority_id WHERE pp.project_id=$1 ORDER BY pri.fy DESC, pri.ord'),
       q('SELECT * FROM phase_record WHERE project_id=$1 ORDER BY entered_at, id'),
       q('SELECT * FROM gate_decision WHERE project_id=$1 ORDER BY decided_at, id'),
-      q(`SELECT d.id, d.gate, d.ord, d.text, d.non_waivable, d.owner, d.proposal, coalesce(s.status,'PENDING') status, s.evidence, s.updated_by, s.updated_at, coalesce(s.synthetic, false) synthetic
-         FROM criterion_def d LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id=$1 ORDER BY d.gate, d.ord`),
+      q(`SELECT d.id, d.gate, d.ord, d.text, d.non_waivable, d.owner, d.proposal, d.lane, coalesce(s.status,'PENDING') status, s.evidence, s.updated_by, s.updated_at, coalesce(s.synthetic, false) synthetic
+         FROM criterion_def d JOIN project p ON p.id = $1 LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id=$1 WHERE ${LANE_OK} ORDER BY d.gate, d.ord`),
       q('SELECT * FROM funding_line WHERE project_id=$1 ORDER BY fy, id'),
       q('SELECT * FROM value_case WHERE project_id=$1 ORDER BY is_primary DESC, id'),
       q('SELECT t.*, o.name receiver FROM transition_pathway t LEFT JOIN org o ON o.id = t.receiver_org_id WHERE t.project_id=$1 ORDER BY t.id'),
       db.query<any>('SELECT * FROM audit_event WHERE entity=\'project\' AND entity_id=$1 ORDER BY at DESC, id DESC LIMIT 50', [p.esh_id]).then(r => r.rows),
     ]);
-    const [impacts, adoption, contacts, fills, documents, screen] = await Promise.all([
+    const [impacts, adoption, contacts, fills, documents, screen, lane, customer] = await Promise.all([
       q('SELECT * FROM workforce_impact WHERE project_id=$1 ORDER BY headcount DESC'),
       q('SELECT day, adoption_pct, synthetic FROM adoption_measure WHERE project_id=$1 ORDER BY day'),
       q(`SELECT pc.role, op.name, op.title, op.office, op.email, op.phone, op.focal_rank, op.synthetic, o.id org_id, o.name org
@@ -248,9 +252,11 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
       q(`SELECT id, doc_type, title, criterion_id, file_name, size, uploaded_by, uploaded_at, synthetic, (storage_key IS NOT NULL) has_file
          FROM document WHERE project_id=$1 ORDER BY uploaded_at DESC`),
       q('SELECT * FROM change_screen WHERE project_id=$1').then(rs => rs[0] ?? null),
+      q('SELECT * FROM project_lane WHERE project_id=$1').then(rs => rs[0] ?? null),
+      q('SELECT * FROM project_customer WHERE project_id=$1').then(rs => rs[0] ?? null),
     ]);
     const workforce = { impacts, adoption, screen };
-    return { project: p, pm, orgs, ext, contracts, snapshots, priorities, phases, gates, criteria, funding, values, paths, audit: auditRows, workforce, contacts, fills, documents,
+    return { project: p, pm, orgs, ext, contracts, snapshots, priorities, phases, gates, criteria, funding, values, paths, audit: auditRows, workforce, contacts, fills, documents, lane, customer,
       canEdit: canEdit(me, p), canJ1: me.role === 'J1' || me.role === 'ADMIN', canDecide: me.role === 'ADMIN' || me.role === 'AUTHORITY', canTriage: me.role === 'ADMIN',
       canSponsor: me.role === 'ADMIN' || (me.role === 'SPONSOR' && orgs.some((o: any) => o.role === 'SPONSOR' && o.id === me.org_id)) };
   }));
@@ -374,9 +380,71 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     });
   }));
 
+  /* ── the adopt lane (a Hub proposal): requested at intake, decided at Gate A ── */
+  const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  const Lane = z.object({
+    basis: z.enum(Object.keys(ADOPT_BASIS) as [keyof typeof ADOPT_BASIS]), basis_note: z.string().max(2000).optional(),
+    pilot_months: z.number().int().min(1).max(6).default(6), measures: z.string().max(4000).optional(), need_by: ymd.optional(),
+  }).strict();
+  app.put('/api/projects/:esh/lane', wrap(async (req, me) => {
+    const b = Lane.parse(req.body);
+    return db.transaction(async tx => {
+      const p = await projectByEsh(tx, (req.params as any).esh);
+      requireEdit(me, p);
+      if (p.esf_phase !== 0 || !['ACTIVE', 'HOLD'].includes(p.esf_status)) throw new HttpError(409, 'A project enters the adopt lane at intake, before Gate 0');
+      if (b.basis === 'URGENT_NEED' && !b.need_by) throw new HttpError(400, 'An urgent need needs the date it must be met');
+      const before = (await tx.query('SELECT * FROM project_lane WHERE project_id=$1', [p.id])).rows[0] ?? null;
+      await tx.query(`INSERT INTO project_lane (project_id, basis, basis_note, pilot_months, measures, need_by, requested_by, requested_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (project_id) DO UPDATE SET basis=EXCLUDED.basis, basis_note=EXCLUDED.basis_note, pilot_months=EXCLUDED.pilot_months,
+          measures=EXCLUDED.measures, need_by=EXCLUDED.need_by, returned_at=NULL, returned_note=NULL`,
+        [p.id, b.basis, b.basis_note?.trim() || null, b.pilot_months, b.measures?.trim() || null, b.need_by ?? null, me.name, today()]);
+      await tx.query(`UPDATE project SET pathway='ADOPT', updated_at=now() WHERE id=$1`, [p.id]);
+      await audit(tx, me.name, 'project', p.esh_id, 'ADOPT_LANE', before, b);
+      return { ok: true };
+    });
+  }));
+  /** Leave the lane before Gate A is decided (after Gate A, the gate authority records a return to the standard path). */
+  app.delete('/api/projects/:esh/lane', wrap(async (_req, me) => {
+    return db.transaction(async tx => {
+      const p = await projectByEsh(tx, (_req.params as any).esh);
+      requireEdit(me, p);
+      if (p.pathway !== 'ADOPT' || p.esf_phase !== 0) throw new HttpError(409, 'Only a project still at intake can withdraw its adopt-lane request');
+      await tx.query('DELETE FROM project_lane WHERE project_id=$1', [p.id]);
+      await tx.query(`UPDATE project SET pathway='STANDARD', updated_at=now() WHERE id=$1`, [p.id]);
+      await audit(tx, me.name, 'project', p.esh_id, 'ADOPT_LANE_WITHDRAW', { pathway: 'ADOPT' }, { pathway: 'STANDARD' });
+      return { ok: true };
+    });
+  }));
+
+  /* ── an outside customer (a Service) behind the DLA sponsor ── */
+  const Customer = z.object({ customer: z.string().min(2).max(200), demand_on: ymd.nullish(), order_on: ymd.nullish(), instrument: z.string().max(400).nullish() }).strict();
+  app.put('/api/projects/:esh/customer', wrap(async (req, me) => {
+    const b = Customer.parse(req.body);
+    return db.transaction(async tx => {
+      const p = await projectByEsh(tx, (req.params as any).esh);
+      requireEdit(me, p);
+      const before = (await tx.query('SELECT * FROM project_customer WHERE project_id=$1', [p.id])).rows[0] ?? null;
+      await tx.query(`INSERT INTO project_customer (project_id, customer, demand_on, order_on, instrument) VALUES ($1,$2,$3,$4,$5)
+        ON CONFLICT (project_id) DO UPDATE SET customer=EXCLUDED.customer, demand_on=EXCLUDED.demand_on, order_on=EXCLUDED.order_on, instrument=EXCLUDED.instrument`,
+        [p.id, b.customer.trim(), b.demand_on ?? null, b.order_on ?? null, b.instrument?.trim() || null]);
+      await audit(tx, me.name, 'project', p.esh_id, 'OUTSIDE_CUSTOMER', before, b);
+      return { ok: true };
+    });
+  }));
+  app.delete('/api/projects/:esh/customer', wrap(async (req, me) => {
+    return db.transaction(async tx => {
+      const p = await projectByEsh(tx, (req.params as any).esh);
+      requireEdit(me, p);
+      await tx.query('DELETE FROM project_customer WHERE project_id=$1', [p.id]);
+      await audit(tx, me.name, 'project', p.esh_id, 'OUTSIDE_CUSTOMER_REMOVE', null, null);
+      return { ok: true };
+    });
+  }));
+
   /* ── gate decision ── */
   const Gate = z.object({
-    outcome: z.enum(['PASS', 'SUNSET', 'DESCOPE', 'HOLD']), rationale: z.string().min(3).max(4000), decided_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    // REROUTE: an adopt-lane project leaves the lane for the standard path (a pilot that missed its measures)
+    outcome: z.enum(['PASS', 'SUNSET', 'DESCOPE', 'HOLD', 'REROUTE']), rationale: z.string().min(3).max(4000), decided_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     // why it stopped — required for SUNSET / DESCOPE so exits can be analysed
     exit_reason: z.enum(Object.keys(EXIT_REASONS) as [keyof typeof EXIT_REASONS]).optional(),
     technical_result: z.enum(['MET', 'PARTIAL', 'NOT_MET']).optional(),
@@ -394,22 +462,35 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
       if (!['ACTIVE', 'HOLD'].includes(p.esf_status)) throw new HttpError(409, `Project is ${p.esf_status}; no gate pending`);
       const gate = Math.min(p.esf_phase, 4);
       const crit = (await tx.query<any>(`SELECT d.text, d.non_waivable, coalesce(s.status,'PENDING') status FROM criterion_def d
-        LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = $1 WHERE d.gate = $2`, [p.id, gate])).rows;
+        LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = $1 WHERE d.gate = $2 AND (d.lane = 'ALL' OR d.lane = $3)`, [p.id, gate, p.pathway])).rows;
       if (b.outcome === 'PASS') {
         const open = crit.filter(c => c.status === 'PENDING' || (c.non_waivable && c.status !== 'MET'));
-        if (open.length) throw new HttpError(409, `Cannot PASS Gate ${gate}: open criteria — ${open.map(c => c.text).join('; ')}`);
+        if (open.length) throw new HttpError(409, `Cannot PASS ${p.pathway === 'ADOPT' && gate === 0 ? 'Gate A' : `Gate ${gate}`}: open criteria — ${open.map(c => c.text).join('; ')}`);
       }
       const stop = b.outcome === 'SUNSET' || b.outcome === 'DESCOPE';
       if (stop && (!b.exit_reason || !b.technical_result)) throw new HttpError(400, 'A sunset or descope needs a reason and a technical result, so exits can be analysed');
+      const adopt = p.pathway === 'ADOPT';
+      if (b.outcome === 'REROUTE' && !adopt) throw new HttpError(409, 'Only an adopt-lane project can return to the standard path');
+      if (b.outcome === 'REROUTE' && ![0, 3].includes(p.esf_phase)) throw new HttpError(409, 'An adopt-lane project returns to the standard path at Gate A or after its pilot');
       const date = b.decided_at ?? today();
-      const dec = (await tx.query<any>('INSERT INTO gate_decision (project_id, gate, outcome, decided_at, authority, rationale, recorded_by, exit_reason, technical_result) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
-        [p.id, gate, b.outcome, date, me.role === 'AUTHORITY' ? me.name : 'Recorded by admin', b.rationale, me.name, stop ? b.exit_reason : null, stop ? b.technical_result : null])).rows[0];
+      const dec = (await tx.query<any>('INSERT INTO gate_decision (project_id, gate, outcome, decided_at, authority, rationale, recorded_by, exit_reason, technical_result, lane) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+        [p.id, gate, b.outcome, date, me.role === 'AUTHORITY' ? me.name : 'Recorded by admin', b.rationale, me.name, stop ? b.exit_reason : null, stop ? b.technical_result : null, adopt ? 'ADOPT' : null])).rows[0];
       // freeze the value claim and cost at every decision; passing Gate 4 also freezes the realized-value baseline and schedules realization reviews
       await snapshotValue(tx, p.id, gate, dec.id, b.outcome, date);
       if (b.outcome === 'PASS' && gate === 4) await onGate4Pass(tx, p.id, date);
-      let phase = p.esf_phase, status = p.esf_status;
-      if (b.outcome === 'PASS') {
-        phase = gate + 1; status = phase === 5 ? 'AT_SCALE' : 'ACTIVE';
+      let phase = p.esf_phase, status = p.esf_status, pathway = p.pathway;
+      if (b.outcome === 'REROUTE') {
+        // back to the standard path: from Gate A to the standard Gate 0, or from the pilot to Phase I (the pilot's evidence stays on the record)
+        pathway = 'STANDARD'; status = 'ACTIVE';
+        await tx.query('UPDATE project_lane SET returned_at=$2, returned_note=$3 WHERE project_id=$1', [p.id, date, b.rationale]);
+        if (p.esf_phase === 3) {
+          phase = REROUTE_PHASE;
+          await tx.query('UPDATE phase_record SET exited_at=$2 WHERE project_id=$1 AND exited_at IS NULL', [p.id, date]);
+          await tx.query('INSERT INTO phase_record (project_id, phase, entered_at) VALUES ($1,$2,$3)', [p.id, phase, date]);
+        }
+      } else if (b.outcome === 'PASS') {
+        // Gate A (adopt lane) combines Gates 0 and 1 and opens the pilot, which runs in Phase III
+        phase = adopt && gate === 0 ? 3 : gate + 1; status = phase === 5 ? 'AT_SCALE' : 'ACTIVE';
         await tx.query('UPDATE phase_record SET exited_at=$2 WHERE project_id=$1 AND exited_at IS NULL', [p.id, date]);
         await tx.query('INSERT INTO phase_record (project_id, phase, entered_at) VALUES ($1,$2,$3)', [p.id, phase, date]);
       } else if (b.outcome === 'HOLD') {
@@ -418,9 +499,10 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
         status = b.outcome === 'SUNSET' ? 'SUNSET' : 'DESCOPED';
         await tx.query('UPDATE phase_record SET exited_at=$2 WHERE project_id=$1 AND exited_at IS NULL', [p.id, date]);
       }
-      await tx.query('UPDATE project SET esf_phase=$2, esf_status=$3, updated_at=now() WHERE id=$1', [p.id, phase, status]);
-      await audit(tx, me.name, 'project', p.esh_id, 'GATE_DECISION', { esf_phase: p.esf_phase, esf_status: p.esf_status }, { gate, ...b, esf_phase: phase, esf_status: status });
-      return { ok: true, gate, phase, status };
+      await tx.query('UPDATE project SET esf_phase=$2, esf_status=$3, pathway=$4, updated_at=now() WHERE id=$1', [p.id, phase, status, pathway]);
+      await audit(tx, me.name, 'project', p.esh_id, 'GATE_DECISION', { esf_phase: p.esf_phase, esf_status: p.esf_status, pathway: p.pathway },
+        { gate, ...(adopt ? { lane: 'ADOPT' } : {}), ...b, esf_phase: phase, esf_status: status, pathway });
+      return { ok: true, gate, phase, status, pathway };
     }
   }
 
@@ -433,6 +515,8 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   registerRealization(app, db, { wrap, requireRole, canEdit, projectByEsh, HttpError });
   registerMyWork(app, db, { wrap });
   registerChanges(app, db, { wrap });
+  registerSaturation(app, db, { wrap });
+  registerNextSteps(app, db, { wrap });
   registerDemo(app, db, { wrap, requireRole: requireRole as any });
   registerDrafts(app, db, { wrap, projectByEsh: projectByEsh as any });
 
@@ -539,8 +623,8 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
          WHERE d.owner = 'J1' GROUP BY d.id ORDER BY d.gate`),
       q(`SELECT p.esh_id, p.title, LEAST(p.esf_phase, 4) gate, p.esf_phase, pe.name pm,
            (SELECT count(*)::int FROM criterion_def d2 JOIN criterion_status s2 ON s2.criterion_id = d2.id AND s2.project_id = p.id AND s2.status <> 'PENDING'
-              WHERE d2.gate = LEAST(p.esf_phase, 4) AND d2.owner <> 'J1') others_closed,
-           (SELECT count(*)::int FROM criterion_def d3 WHERE d3.gate = LEAST(p.esf_phase, 4) AND d3.owner <> 'J1') others
+              WHERE d2.gate = LEAST(p.esf_phase, 4) AND d2.owner <> 'J1' AND (d2.lane = 'ALL' OR d2.lane = p.pathway)) others_closed,
+           (SELECT count(*)::int FROM criterion_def d3 WHERE d3.gate = LEAST(p.esf_phase, 4) AND d3.owner <> 'J1' AND (d3.lane = 'ALL' OR d3.lane = p.pathway)) others
          FROM project p LEFT JOIN person pe ON pe.id = p.pm_id
          JOIN criterion_def d ON d.owner = 'J1' AND d.gate = LEAST(p.esf_phase, 4)
          LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id
@@ -650,7 +734,7 @@ async function readyProjects(db: PGlite) {
     WHERE p.esf_status = 'ACTIVE' AND p.esf_source = 'CONFIRMED' AND p.esf_phase < 5
       AND NOT EXISTS (
         SELECT 1 FROM criterion_def d LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id
-        WHERE d.gate = LEAST(p.esf_phase, 4)
+        WHERE d.gate = LEAST(p.esf_phase, 4) AND ${LANE_OK}
           AND (s.status IS NULL OR s.status = 'PENDING' OR (d.non_waivable AND s.status <> 'MET')))
     ORDER BY p.esh_id`)).rows;
 }

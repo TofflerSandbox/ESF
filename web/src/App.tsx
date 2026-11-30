@@ -10,6 +10,7 @@ import { Brief } from './views/Brief';
 import { Triage } from './views/Triage';
 import { Audit } from './views/Audit';
 import { J1 } from './views/J1';
+import { Saturation } from './views/Saturation';
 import { Org, Orgs } from './views/Org';
 import { ProcessMap } from './views/ProcessMap';
 import { Health } from './views/Health';
@@ -32,6 +33,9 @@ import { Palette } from './Palette';
 import { ChangesProvider, WhatsNew } from './WhatsNew';
 import { DemoControls, PageBoundary } from './Safety';
 import { Next } from './views/Next';
+import { PmReport } from './views/PmReport';
+import { Present } from './views/Present';
+import { ProjectPresent } from './views/ProjectPresent';
 
 export type Meta = {
   me: { id: number; name: string; role: string; person_id: number | null; org_id: number | null };
@@ -48,10 +52,16 @@ export type Meta = {
   scenarios: { ord: number; esh_id: string; title: string; story: string; look_for: string; project_title: string; track: 'ESF' | 'J1' }[];
   kotter: string[];
   exitReasons: Record<string, string>;
-  docTypes: Record<string, { l: string; gate: number | null }>;
+  docTypes: Record<string, { l: string; gate: number | null; crit: [number, number][]; tags: string[] }>;
   openDataCall: { fy: number; due_at: string } | null;
   techResults: Record<string, string>;
   unconfirmed: number;
+  /** The senior body that decides Gates 3 and 4 (configurable; "Senior forum" until DLA confirms). */
+  forum: string;
+  gates: { gate: number; name: string; question: string; authority: string }[];
+  gateA: { name: string; question: string; authority: string };
+  adoptBasis: Record<string, string>;
+  adoptDesign: Record<number, [number, number]>;
 };
 const MetaCtx = createContext<Meta | null>(null);
 export const useMeta = () => useContext(MetaCtx)!;
@@ -74,13 +84,15 @@ const NAV: { g: string; items: NavItem[] }[] = [
   { g: 'Portfolio', items: [
     { h: '', r: 'dash', l: 'Dashboard', i: 'grid' }, { h: 'board', r: 'board', l: 'Pipeline', i: 'flow' },
     { h: 'projects', r: 'projects', l: 'Projects', i: 'list' }, { h: 'programs', r: 'programs', l: 'Programs', i: 'layers' }, { h: 'orgs', r: 'orgs', l: 'Organizations', i: 'building' },
+    { h: 'report', r: 'report', l: 'Transition report', i: 'file' },
   ] },
   { g: 'Decisions', items: [
     { h: 'gates', r: 'gates', l: 'Gates', i: 'gate' }, { h: 'boards', r: 'boards', l: 'Gate boards', i: 'calendar' },
     { h: 'decisions', r: 'decisions', l: 'Senior leader decisions', i: 'scale' }, { h: 'exits', r: 'exits', l: 'Managed exits', i: 'exit' },
   ] },
   { g: 'Value', items: [{ h: 'roi', r: 'roi', l: 'Return on investment', i: 'trend' }, { h: 'realization', r: 'realization', l: 'Realization reviews', i: 'cycle' }, { h: 'funding', r: 'funding', l: 'Funding & transition', i: 'coins' }] },
-  { g: 'Enterprise', items: [{ h: 'overlaps', r: 'overlaps', l: 'Overlaps', i: 'overlap' }, { h: 'obligations', r: 'obligations', l: 'Stakeholder obligations', i: 'handshake' }, { h: 'j1', r: 'j1', l: 'Workforce & change', i: 'people' }] },
+  { g: 'Enterprise', items: [{ h: 'overlaps', r: 'overlaps', l: 'Overlaps', i: 'overlap' }, { h: 'obligations', r: 'obligations', l: 'Stakeholder obligations', i: 'handshake' }, { h: 'j1', r: 'j1', l: 'Workforce & change', i: 'people' },
+    { h: 'saturation', r: 'saturation', l: 'Change saturation', i: 'heat', roles: ['J1'] }] },
   { g: 'Framework', items: [
     { h: 'map', r: 'map', l: 'Process map', i: 'map' }, { h: 'tour', r: 'tour', l: 'Guided tour', i: 'play' },
     { h: 'next', r: 'next', l: 'Where this goes next', i: 'trend' },
@@ -111,6 +123,10 @@ export function App() {
   if (err) return <main><ErrorBox msg={`Cannot reach the Hub API: ${err}. Is the server running (npm run dev)? Has the import been run (npm run import)?`} /></main>;
   if (!meta) return <main><Loading /></main>;
 
+  // present mode takes the whole screen: no sidebar, no top bar
+  if (/^present\/p\/[A-Za-z0-9-]+$/.test(route)) return <MetaCtx.Provider value={meta}><ProjectPresent key={route} esh={route.slice(10)} /></MetaCtx.Provider>;
+  if (/^present(\?|$)/.test(route)) return <MetaCtx.Provider value={meta}><Present /></MetaCtx.Provider>;
+
   const key = meta.me.org_id && route === `org/${meta.me.org_id}` ? 'myorg' : route === '' ? 'dash' :route.split('/')[0] === 'p' || route.split('/')[0] === 'brief' ? '' : route.startsWith('phase/') ? 'board' : route.startsWith('org/') ? 'orgs' : route.startsWith('program') ? 'programs' :route.startsWith('map') ? 'map' : route.startsWith('gates') ? 'gates' : route.startsWith('boards') ? 'boards' : route.split('?')[0];
   let view;
   if (route === 'me') view = <MyWork key={meta.me.id} />;
@@ -121,6 +137,7 @@ export function App() {
   else if (route.startsWith('projects')) view = <Projects key={route} initial={route.split('?')[1] ?? ''} />;
   else if (route.startsWith('triage')) view = <Triage />;
   else if (route.startsWith('j1')) view = <J1 />;
+  else if (route.startsWith('saturation')) view = <Saturation />;
   else if (route.startsWith('health')) view = <Health />;
   else if (route.startsWith('roi')) view = <Roi />;
   else if (route.startsWith('realization')) view = <Realization />;
@@ -143,6 +160,7 @@ export function App() {
   else if (/^org\/\d+$/.test(route)) view = <Org key={route} id={Number(route.slice(4))} />;
   else if (route.startsWith('orgs')) view = <Orgs />;
   else if (route.startsWith('audit')) view = <Audit />;
+  else if (/^report(\?|$)/.test(route)) view = <PmReport key={route} initial={route.split('?')[1] ?? ''} />;
   else view = <Dashboard />;
 
   return (
@@ -196,6 +214,10 @@ export function App() {
               </button>
               <span style={{ flex: 1 }} />
               <WhatsNew />
+              <a className="print-btn" href="#/present" title="Present from the record: a full-screen walk through live views, in place of slides">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18v12H3z M12 16v4 M8 20h8 M10 8l4 2-4 2z" /></svg>
+                Present
+              </a>
               <button className="print-btn" onClick={() => print()} title="Print this page or save it as a PDF">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V3h12v6 M6 18H4v-7h16v7h-2 M7 14h10v7H7z" /></svg>
                 Print / PDF

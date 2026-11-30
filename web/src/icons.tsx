@@ -23,7 +23,8 @@ const P: Record<string, string> = {
   file: 'M6 2h8l5 5v15H6z M14 2v5h5 M9 13h7 M9 17h7',
   pulse: 'M3 12h4l3-7 4 14 3-7h4',
   check: 'M4 12l5 5L20 6',
-  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+  heat: 'M4 4h4v4H4z M10 4h4v4h-4z M16 4h4v4h-4z M4 10h4v4H4z M10 10h4v4h-4z M16 10h4v4h-4z M4 16h4v4H4z M10 16h4v4h-4z M16 16h4v4h-4z',
+  clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
 };
 export const Icon = ({ n, size = 16 }: { n: keyof typeof P | string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

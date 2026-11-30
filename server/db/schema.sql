@@ -536,3 +536,37 @@ CREATE TABLE IF NOT EXISTS project_link (
   CHECK (a_id <> b_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS project_link_pair ON project_link (LEAST(a_id, b_id), GREATEST(a_id, b_id));
+-- PLANNED: a deliberate overlap (parallel or complementary efforts by design), reviewed and kept
+ALTER TABLE project_link DROP CONSTRAINT IF EXISTS project_link_kind_check;
+ALTER TABLE project_link ADD CONSTRAINT project_link_kind_check CHECK (kind IN ('FOLLOW_ON','DUPLICATE','RELATED','PLANNED','NOT_RELATED'));
+
+-- ───────────── the adopt lane and outside customers (governance straw man, Rev2; Hub proposals) ─────────────
+-- A project on the adopt lane is proven at DLA rather than invented: Gate A (Gates 0 and 1 in one review), a pilot of up to
+-- 6 months in Phase III, then the normal Gate 3. Criteria with lane = 'ADOPT' apply only to adopt-lane projects.
+ALTER TABLE project       ADD COLUMN IF NOT EXISTS pathway text NOT NULL DEFAULT 'STANDARD';
+ALTER TABLE criterion_def ADD COLUMN IF NOT EXISTS lane text NOT NULL DEFAULT 'ALL';
+ALTER TABLE gate_decision ADD COLUMN IF NOT EXISTS lane text;
+ALTER TABLE gate_decision DROP CONSTRAINT IF EXISTS gate_decision_outcome_check;
+ALTER TABLE gate_decision ADD CONSTRAINT gate_decision_outcome_check CHECK (outcome IN ('PASS','SUNSET','DESCOPE','HOLD','REROUTE'));
+CREATE TABLE IF NOT EXISTS project_lane (
+  project_id int PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  basis text NOT NULL CHECK (basis IN ('PROVEN_PRODUCT','SCALE_OUT','URGENT_NEED')),
+  basis_note text,                       -- the product, the organization it scales from, or the documented need
+  pilot_months int NOT NULL DEFAULT 6 CHECK (pilot_months BETWEEN 1 AND 6),
+  measures text,                         -- what the pilot must show, set at Gate A
+  need_by date,                          -- urgent need: the date it must be met
+  requested_by text NOT NULL,
+  requested_at date NOT NULL,
+  returned_at date,                      -- left the lane for the standard path
+  returned_note text,
+  synthetic boolean NOT NULL DEFAULT false
+);
+-- A Service (or other outside) customer behind a DLA sponsor: written demand at Gate 1, an order or funding commitment at Gate 3.
+CREATE TABLE IF NOT EXISTS project_customer (
+  project_id int PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  customer text NOT NULL,                -- e.g. a Service's requirement owner
+  demand_on date,                        -- written demand received (Gate 1)
+  order_on date,                         -- order or funding commitment received (Gate 3)
+  instrument text,                       -- to confirm with OGC and J8
+  synthetic boolean NOT NULL DEFAULT false
+);

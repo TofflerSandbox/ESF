@@ -205,7 +205,7 @@ export function registerOps(app: FastifyInstance, db: PGlite, h: H) {
   /* ═════════ 3. gate boards ═════════ */
   const readyIds = async () => (await q(`SELECT p.id FROM project p WHERE p.esf_status = 'ACTIVE' AND p.esf_source = 'CONFIRMED' AND p.esf_phase < 5 AND NOT EXISTS (
       SELECT 1 FROM criterion_def d LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id
-      WHERE d.gate = LEAST(p.esf_phase, 4) AND (s.status IS NULL OR s.status = 'PENDING' OR (d.non_waivable AND s.status <> 'MET')))`)).map((r: any) => r.id);
+      WHERE d.gate = LEAST(p.esf_phase, 4) AND (d.lane = 'ALL' OR d.lane = p.pathway) AND (s.status IS NULL OR s.status = 'PENDING' OR (d.non_waivable AND s.status <> 'MET')))`)).map((r: any) => r.id);
 
   app.get('/api/boards', wrap(async () => ({ rows: await q(`SELECT b.*, (SELECT count(*)::int FROM gate_board_item i WHERE i.board_id = b.id) items,
       (SELECT count(*)::int FROM gate_board_item i WHERE i.board_id = b.id AND i.outcome IS NOT NULL) decided,
@@ -219,11 +219,11 @@ export function registerOps(app: FastifyInstance, db: PGlite, h: H) {
     const ready = new Set(await readyIds());
     const items = await q(`SELECT i.*, p.esh_id, p.title, p.program_code, p.esf_phase, p.esf_status, p.esf_source, pe.name pm,
         (SELECT o.name FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR' ORDER BY o.name LIMIT 1) sponsor,
-        (SELECT count(*)::int FROM criterion_def d JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id AND s.status IN ('MET','WAIVED') WHERE d.gate = i.gate) done,
-        (SELECT count(*)::int FROM criterion_def d WHERE d.gate = i.gate) total
+        (SELECT count(*)::int FROM criterion_def d JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id AND s.status IN ('MET','WAIVED') WHERE d.gate = i.gate AND (d.lane = 'ALL' OR d.lane = p.pathway)) done,
+        (SELECT count(*)::int FROM criterion_def d WHERE d.gate = i.gate AND (d.lane = 'ALL' OR d.lane = p.pathway)) total, p.pathway
       FROM gate_board_item i JOIN project p ON p.id = i.project_id LEFT JOIN person pe ON pe.id = p.pm_id WHERE i.board_id = $1 ORDER BY i.ord`, [id]);
     const actions = await q(`SELECT a.*, p.esh_id, p.title FROM gate_board_action a LEFT JOIN project p ON p.id = a.project_id WHERE a.board_id = $1 ORDER BY a.done, a.due NULLS LAST, a.id`, [id]);
-    const candidates = board.status === 'SCHEDULED' ? await q(`SELECT p.esh_id, p.title, LEAST(p.esf_phase, 4) gate, p.esf_status FROM project p
+    const candidates = board.status === 'SCHEDULED' ? await q(`SELECT p.esh_id, p.title, LEAST(p.esf_phase, 4) gate, p.esf_status, p.pathway FROM project p
         WHERE p.id = ANY($1) AND p.id NOT IN (SELECT project_id FROM gate_board_item WHERE board_id = $2) ORDER BY p.esh_id`, [[...ready], id]) : [];
     return { board, items: items.map((x: any) => ({ ...x, ready: ready.has(x.project_id) })), actions, candidates,
       canRun: me.role === 'ADMIN' || me.role === 'AUTHORITY', exitReasons: EXIT_REASONS };
@@ -300,6 +300,7 @@ export function registerOps(app: FastifyInstance, db: PGlite, h: H) {
   app.get('/api/obligations', wrap(async () => {
     const [working, defs, status, ready, exits] = await Promise.all([
       q(`SELECT p.id, p.esh_id, p.title, LEAST(p.esf_phase, 4) gate, pe.name pm, p.esf_status,
+           (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id) entered,
            (SELECT json_agg(json_build_object('id', o.id, 'name', o.name)) FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR') sponsors
          FROM project p LEFT JOIN person pe ON pe.id = p.pm_id WHERE p.esf_status IN ('ACTIVE','HOLD') AND p.esf_source = 'CONFIRMED'`),
       q(`SELECT id, gate, ord, text, non_waivable FROM criterion_def`),
@@ -353,7 +354,7 @@ export function registerOps(app: FastifyInstance, db: PGlite, h: H) {
         const ords = a.crit?.[g]; if (!ords) return base;
         const open = ws.filter((w: any) => ords.some(o => !closed(w.id, g, o)));
         return { ...base, tracked: true, working: ws.length, met: ws.length - open.length, pct: pct(ws.length - open.length, ws.length), evidence: ords.map(o => def(g, o)?.text ?? `#${o}`),
-          open: open.map((w: any) => ({ esh_id: w.esh_id, title: w.title, pm: w.pm, sponsor: w.sponsors?.[0]?.name ?? null, owes: ords.filter(o => !closed(w.id, g, o)).map(o => def(g, o)?.text).join('; ') })) };
+          open: open.map((w: any) => ({ esh_id: w.esh_id, title: w.title, pm: w.pm, sponsor: w.sponsors?.[0]?.name ?? null, since: w.entered ? iso(w.entered) : null, owes: ords.filter(o => !closed(w.id, g, o)).map(o => def(g, o)?.text).join('; ') })) };
       }),
     }));
     // co-sponsor accountability by organization: what each sponsoring organization owes right now, and how often it walked away at Gate 3
@@ -370,8 +371,21 @@ export function registerOps(app: FastifyInstance, db: PGlite, h: H) {
     for (const r of await q(`SELECT po.project_id, o.name FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.role = 'SPONSOR'`)) sponsorsOf.set(r.project_id, [...(sponsorsOf.get(r.project_id) ?? []), r.name]);
     for (const e of exits.filter((x: any) => x.gate === 3 && ['SPONSOR', 'NO_OWNER'].includes(x.exit_reason)))
       for (const n of sponsorsOf.get(e.id) ?? []) { const o = orgs.get(n); if (o) o.declined++; }
-    const byOrg = [...orgs.values()].map(o => ({ ...o, pct: pct(o.delivered, o.delivered + o.owed) })).sort((a, b) => b.owed - a.owed || b.projects - a.projects);
-    return { rows, gates: GATES.map(g => g.name), byOrg, legend: { K: 'Key decision — cannot be delegated', R: 'Required participation', O: 'Optional / recommended', 'O*': 'Optional; Director-level escalation only', '—': 'Not applicable' } };
+    // sponsor signatures recorded per fiscal quarter (last six), overall and by organization: direction over time, nobody ranked
+    const fq = (d: Date) => { const fy = d.getUTCFullYear() + (d.getUTCMonth() >= 9 ? 1 : 0); return { fy, q: Math.floor(((d.getUTCMonth() + 3) % 12) / 3) + 1 }; };
+    const now = fq(AS_OF), quarters: string[] = [];
+    for (let i = 5; i >= 0; i--) { const n = now.fy * 4 + (now.q - 1) - i; quarters.push(`FY${String(Math.floor(n / 4)).slice(-2)} Q${(n % 4) + 1}`); }
+    const qKey = (d: Date) => { const x = fq(d); return `FY${String(x.fy).slice(-2)} Q${x.q}`; };
+    const signed = await q(`SELECT s.project_id, s.updated_at FROM criterion_status s JOIN criterion_def d ON d.id = s.criterion_id WHERE d.owner = 'SPONSOR' AND s.status = 'MET' AND s.updated_at IS NOT NULL`);
+    const trend = quarters.map(() => 0), orgTrend = new Map<string, number[]>();
+    for (const s of signed) {
+      const i = quarters.indexOf(qKey(new Date(s.updated_at))); if (i < 0) continue;
+      trend[i]++;
+      for (const n of sponsorsOf.get(s.project_id) ?? []) { const t = orgTrend.get(n) ?? quarters.map(() => 0); t[i]++; orgTrend.set(n, t); }
+    }
+    const byOrg = [...orgs.values()].map(o => ({ ...o, pct: pct(o.delivered, o.delivered + o.owed), rd: /\bJ68\b/.test(o.name), trend: orgTrend.get(o.name) ?? quarters.map(() => 0) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { rows, gates: GATES.map(g => g.name), byOrg, quarters, trend, legend: { K: 'Key decision — cannot be delegated', R: 'Required participation', O: 'Optional / recommended', 'O*': 'Optional; Director-level escalation only', '—': 'Not applicable' } };
   }));
 
   /* ═════════ 5. senior leader decisions ═════════ */

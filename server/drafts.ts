@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PGlite } from '@electric-sql/pglite';
 import { AS_OF } from './config.js';
-import { PHASES } from './domain.js';
+import { PHASES, designFor } from './domain.js';
 
 type Wrap = (fn: (req: FastifyRequest, u: any) => Promise<unknown>) => any;
 type Section = { key: string; h: string; body: string; sources: string[]; status: 'filled' | 'partial' | 'gap' | 'owner' };
@@ -153,7 +153,7 @@ export function registerDrafts(app: FastifyInstance, db: PGlite, deps: { wrap: W
   }));
 
   /**
-   * Change management statement for the DCG decision brief (Gate 3, J1's). Standard HCT language that fits any project, then
+   * Change management statement for the senior forum decision brief (Gate 3, J1's). Standard HCT language that fits any project, then
    * what this project changes for the workforce, from the record: the CM Impact Assessment's workforce impact if recorded,
    * otherwise the intake screen's estimate. J1 tailors and approves it; filing it doesn't close the criterion.
    */
@@ -303,8 +303,9 @@ export function registerDrafts(app: FastifyInstance, db: PGlite, deps: { wrap: W
       est.push(`Gate ${ph} decision scheduled: ${board[0].title}, ${fd(d)}.`);
       for (let g = ph + 1; g <= 4; g++) { d = addM(d, PHASES[g].design[1]); est.push(`Gate ${g} expected by about ${fd(d)}.`); }
     } else if (entered && ph >= 1 && ph <= 4) {
-      let d = addM(entered, PHASES[ph].design[1]);
-      est.push(`Gate ${ph} expected by about ${fd(d)} (end of the ${PHASES[ph].design[0]}–${PHASES[ph].design[1]} months planned for ${PHASES[ph].short})${d < AS_OF ? ': past the planned window' : ''}.`);
+      const dz = designFor(ph, p.pathway);
+      let d = addM(entered, dz[1]);
+      est.push(`Gate ${ph} expected by about ${fd(d)} (end of the ${dz[0]}–${dz[1]} months planned for ${PHASES[ph].short})${d < AS_OF ? ': past the planned window' : ''}.`);
       if (d < AS_OF) d = new Date(AS_OF);   // already overdue: later gates count from today
       for (let g = ph + 1; g <= 4; g++) { d = addM(d, PHASES[g].design[1]); est.push(`Gate ${g} expected by about ${fd(d)}.`); }
     }

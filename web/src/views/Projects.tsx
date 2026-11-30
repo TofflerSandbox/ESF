@@ -71,7 +71,7 @@ export function Projects({ initial }: { initial: string }) {
             <tbody>{rows.map((p: any) => (
               <tr key={p.esh_id} onClick={() => go('#/p/' + p.esh_id)}>
                 <td className="mono code"><FreshDot esh={p.esh_id} />{p.esh_id}</td>
-                <td className="ttl">{p.title}</td>
+                <td className="ttl">{p.title}{p.pathway === 'ADOPT' && <span className="lane-tag" title="Adopt lane (Hub proposal)">adopt lane</span>}</td>
                 <td><ProgramLink code={p.program_code} el={p.element_code} name={meta.programs.find(x => x.code === p.program_code)?.name} /></td>
                 <td className="sm">{p.pm ?? '—'}</td>
                 <td><StatusChip s={p.status_code} /></td>

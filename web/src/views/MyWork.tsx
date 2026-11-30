@@ -24,6 +24,7 @@ export function MyWork() {
       <div className="vhead">
         <div><h2 className="vt">My work</h2>
           <div className="vsub">{meta.me.name} · {ROLE_SUB[d.role] ?? ''}</div></div>
+        {d.role === 'PM' && <a className="btn ghost sm" href="#/report">My transition report →</a>}
       </div>
 
       <WhatsNewStrip />
