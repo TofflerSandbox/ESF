@@ -8,6 +8,7 @@ import { ProjectRealization, ProjectValueHistory } from './Realization';
 import { RelatedWork } from './Overlap';
 import { DraftPanel, type DraftKind } from './Drafts';
 import { NextSteps } from './NextSteps';
+import { DocAsk } from './DocAsk';
 import { Card, Chip, ErrorBox, Loading, Locator, OrgLink, PH_COL, PH_NAME, PH_SHORT, ROLE_LABEL, STATUS, STATUS_COL, Syn, VALUE_PATH, VP, d10, money, sup, useAsync } from '../ui';
 
 /** Darker text versions of the status colours, readable on white. */
@@ -88,7 +89,9 @@ export function Record({ esh: arg }: { esh: string }) {
 
   const PathwaysCard = () => (
     <Card title="Transition pathways" right={(p.esf_phase ?? 0) >= 2 && p.esf_status !== 'SUNSET' && p.esf_status !== 'DESCOPED'
-      ? <button className="draft-btn" onClick={() => setDraftOpen('transition-plan')} title="Assemble a transition plan from the project record">Draft transition plan</button> : undefined}>
+      ? <span style={{ display: 'inline-flex', gap: 6 }}>
+          <button className="draft-btn" onClick={() => setDraftOpen('transition-roadmap')} title="Draft a dated roadmap of milestones and owners from the record">Draft roadmap</button>
+          <button className="draft-btn" onClick={() => setDraftOpen('transition-plan')} title="Assemble a transition plan from the project record">Draft transition plan</button></span> : undefined}>
 {r.paths.map((t: any) => {
               const missing = [!t.receiver_org_id && 'receiving organization', !t.funding_line && 'funding line', t.path === 'B_POM' && !t.pom_fy && 'POM year'].filter(Boolean) as string[];
               return (
@@ -189,13 +192,15 @@ export function Record({ esh: arg }: { esh: string }) {
           <Locator phase={p.esf_phase} status={p.esf_status} w={250} />
           <div style={{ marginTop: 8, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button className="btn ghost" onClick={() => (location.hash = '#/present/p/' + esh)} title="Present this project full screen from the record, in place of slides">Present</button>
+            {p.esf_status !== 'SUNSET' && p.esf_status !== 'DESCOPED' &&
+              <button className="btn ghost" onClick={() => setDraftOpen('transition-roadmap')} title="Draft a dated roadmap from the record: gates, tasks and owners, funding, workforce and value milestones">Transition roadmap</button>}
             <button className="btn" onClick={() => (location.hash = '#/brief/' + esh)}>Generate decision brief</button>
           </div>
         </div>
       </div>
 
       {msg && <div className={'banner ' + (msg.ok ? 'ok' : 'err')} onClick={() => setMsg(null)}>{msg.t}</div>}
-      {draftOpen && <DraftPanel kind={draftOpen} esh={esh} me={meta.me.name} canSave={draftOpen === 'transition-plan' ? r.canEdit : r.canJ1 || r.canEdit}
+      {draftOpen && <DraftPanel kind={draftOpen} esh={esh} me={meta.me.name} canSave={draftOpen === 'transition-plan' || draftOpen === 'transition-roadmap' ? r.canEdit : r.canJ1 || r.canEdit}
         onClose={() => setDraftOpen(null)} onSaved={(t) => { setDraftOpen(null); setMsg({ ok: true, t }); reload(); }} />}
       {filled.size > 0 && (
         <div className="banner gap dm">
@@ -242,7 +247,7 @@ export function Record({ esh: arg }: { esh: string }) {
         <div className="rgrid">
           <div className="colstack">
             {live && p.esf_source === 'CONFIRMED'
-              ? <NextSteps esh={p.esh_id} compact onTab={setTab} onDraft={setDraftOpen} />
+              ? <NextSteps esh={p.esh_id} onTab={setTab} onDraft={setDraftOpen} />
               : nextStep && <Card title="Next step"><div className="nextstep">{nextStep}</div></Card>}
             <RelatedWork esh={p.esh_id} />
             <Card title="Organizations">
@@ -264,13 +269,13 @@ export function Record({ esh: arg }: { esh: string }) {
             <AdoptLane r={r} live={live} onSave={(b) => act('/lane', 'PUT', b, 'Adopt-lane request saved')} onWithdraw={() => act('/lane', 'DELETE', undefined, 'Adopt-lane request withdrawn')} />
             <OutsideCustomer r={r} onSave={(b) => act('/customer', 'PUT', b, 'Outside customer saved')} onRemove={() => act('/customer', 'DELETE', undefined, 'Outside customer removed')} />
             <RecordCard />
+            <DocAsk esh={p.esh_id} docs={r.documents?.length ?? 0} onTab={setTab} />
           </div>
         </div>
       )}
 
       {tab === 'gate' && (
         <div className="rgrid one">
-          {live && p.esf_source === 'CONFIRMED' && <NextSteps key={r.criteria.map((c: any) => c.status).join('')} esh={p.esh_id} onTab={setTab} onDraft={setDraftOpen} />}
           {live && (
             <Card title={adopt && gate === 0 ? 'Gate A scorecard · Gates 0 and 1 in one review' : adopt && gate === 3 ? 'Gate 3 scorecard · after the adopt-lane pilot' : `Gate ${gate} scorecard`}
               right={(() => {
@@ -387,7 +392,7 @@ export function Record({ esh: arg }: { esh: string }) {
             {r.audit.length === 0 ? <div className="note">No changes since import.</div> : (
               <ul className="tl">{r.audit.map((a: any) => {
                 const t = auditText(a, meta);
-                return <li key={a.id}><span className="d">{d10(a.at)}</span><span title={JSON.stringify({ before: a.before, after: a.after })}>{t.head} <Syn on={a.synthetic} /><br />
+                return <li key={a.id}><span className="d">{d10(a.at)}</span><span>{t.head} <Syn on={a.synthetic} /><br />
                   <span className="sub">{t.detail}{t.detail ? ' · ' : ''}<span className="muted">{a.actor}</span></span></span></li>;
               })}</ul>
             )}

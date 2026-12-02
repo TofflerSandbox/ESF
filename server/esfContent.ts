@@ -156,6 +156,7 @@ export const DOC_TYPES: Record<string, { l: string; gate: number | null; crit: [
   PRR: { l: 'PRR minutes', gate: 2, crit: [[2, 1]], tags: ['TECHNICAL'] },
   ROI_CERT: { l: 'J8 ROI certification memo', gate: 2, crit: [[2, 2]], tags: ['FINANCIAL'] },
   TRANSITION_PLAN: { l: 'Transition plan (Path A / B)', gate: 2, crit: [[2, 3]], tags: ['PROGRAMMATIC', 'FINANCIAL'] },
+  TRANSITION_ROADMAP: { l: 'Transition roadmap', gate: null, crit: [], tags: ['PROGRAMMATIC'] },
   CM_IMPACT: { l: 'Change Management Impact Assessment', gate: 2, crit: [[2, 6]], tags: ['HUMAN_CAPITAL'] },
   GATE3_COMMIT: { l: 'Gate 3 funding commitment (SES-signed)', gate: 3, crit: [[3, 1]], tags: ['FINANCIAL'] },
   ATO: { l: 'J6 ATO plan / ATO', gate: 3, crit: [[3, 3]], tags: ['TECHNICAL'] },

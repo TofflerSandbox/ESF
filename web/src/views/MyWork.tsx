@@ -6,7 +6,7 @@ import { FreshDot, WhatsNewStrip } from '../WhatsNew';
 const ROLE_SUB: Record<string, string> = {
   PM: 'Your projects: criteria to close, data call responses, and contracts running out',
   SPONSOR: 'What your organization owes: signatures, transition pathways, benefit reports and review actions',
-  AUTHORITY: 'Decisions waiting on you, boards coming up, and open senior leader decisions',
+  AUTHORITY: 'Decisions waiting on you, boards coming up, and open ESF implementation decisions',
   J1: 'Workforce items holding a gate, changes going live, and review actions for J1',
   ADMIN: 'Running the process: dockets, data call reviews, realization reviews and R&D actions',
 };

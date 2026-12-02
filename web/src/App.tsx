@@ -3,6 +3,7 @@ import { api, getUserId, setUserId } from './api';
 import { ErrorBox, Loading, PH_SHORT } from './ui';
 import { Dashboard } from './views/Dashboard';
 import { Pipeline } from './views/Pipeline';
+import { Discussions } from './views/Discussions';
 import { Phase } from './views/Phase';
 import { Projects } from './views/Projects';
 import { Record } from './views/Record';
@@ -88,7 +89,7 @@ const NAV: { g: string; items: NavItem[] }[] = [
   ] },
   { g: 'Decisions', items: [
     { h: 'gates', r: 'gates', l: 'Gates', i: 'gate' }, { h: 'boards', r: 'boards', l: 'Gate boards', i: 'calendar' },
-    { h: 'decisions', r: 'decisions', l: 'Senior leader decisions', i: 'scale' }, { h: 'exits', r: 'exits', l: 'Managed exits', i: 'exit' },
+    { h: 'discussions', r: 'discussions', l: 'Senior leader discussions', i: 'scale' }, { h: 'exits', r: 'exits', l: 'Managed exits', i: 'exit' },
   ] },
   { g: 'Value', items: [{ h: 'roi', r: 'roi', l: 'Return on investment', i: 'trend' }, { h: 'realization', r: 'realization', l: 'Realization reviews', i: 'cycle' }, { h: 'funding', r: 'funding', l: 'Funding & transition', i: 'coins' }] },
   { g: 'Enterprise', items: [{ h: 'overlaps', r: 'overlaps', l: 'Overlaps', i: 'overlap' }, { h: 'obligations', r: 'obligations', l: 'Stakeholder obligations', i: 'handshake' }, { h: 'j1', r: 'j1', l: 'Workforce & change', i: 'people' },
@@ -96,6 +97,7 @@ const NAV: { g: string; items: NavItem[] }[] = [
   { g: 'Framework', items: [
     { h: 'map', r: 'map', l: 'Process map', i: 'map' }, { h: 'tour', r: 'tour', l: 'Guided tour', i: 'play' },
     { h: 'next', r: 'next', l: 'Where this goes next', i: 'trend' },
+    { h: 'decisions', r: 'decisions', l: 'ESF implementation decisions', i: 'file' },
   ] },
   { g: 'Data & admin', items: [
     { h: 'datacall', r: 'datacall', l: 'Data call', i: 'edit' }, { h: 'documents', r: 'documents', l: 'Documents', i: 'file' }, { h: 'health', r: 'health', l: 'Data health', i: 'pulse' },
@@ -132,7 +134,7 @@ export function App() {
   if (route === 'me') view = <MyWork key={meta.me.id} />;
   else if (route.startsWith('p/')) view = <Record key={route} esh={route.slice(2)} />;
   else if (route.startsWith('brief/')) view = <Brief esh={route.slice(6)} />;
-  else if (/^board(\?|$)/.test(route)) view = <Pipeline />;
+  else if (/^board(\?|$)/.test(route)) view = <Pipeline initial={route.split('?')[1] ?? ''} />;
   else if (/^phase\/[0-5]$/.test(route)) view = <Phase key={route} ph={Number(route.slice(6))} />;
   else if (route.startsWith('projects')) view = <Projects key={route} initial={route.split('?')[1] ?? ''} />;
   else if (route.startsWith('triage')) view = <Triage />;
@@ -152,6 +154,7 @@ export function App() {
   else if (/^boards\/\d+$/.test(route)) view = <Board key={route} id={Number(route.split('/')[1])} />;
   else if (route.startsWith('boards')) view = <Boards />;
   else if (route.startsWith('obligations')) view = <Obligations />;
+  else if (route.startsWith('discussions')) view = <Discussions />;
   else if (route.startsWith('decisions')) view = <Decisions />;
   else if (route.startsWith('documents')) view = <Documents />;
   else if (route.startsWith('tour')) view = <Tour />;

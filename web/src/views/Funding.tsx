@@ -90,7 +90,7 @@ export function Funding() {
         </Card>
       </div>
 
-      <Card id="risks" title={<>Fiscal-law risk register <Help title="Fiscal-law risk">Color-of-money rules: R&D (RDT&E) money can pay for development and integration testing, not for running a fielded capability. The register flags R&D money past the Gate 4 handoff (Anti-Deficiency Act exposure), operations funded only by R&D, new R&D after transition, and projects deploying without a committed funding path. Senior leader decision #5 (on the Senior leader decisions page) sets the Phase III bridge rules.</Help></>} pad={false}
+      <Card id="risks" title={<>Fiscal-law risk register <Help title="Fiscal-law risk">Color-of-money rules: R&D (RDT&E) money can pay for development and integration testing, not for running a fielded capability. The register flags R&D money past the Gate 4 handoff (Anti-Deficiency Act exposure), operations funded only by R&D, new R&D after transition, and projects deploying without a committed funding path. ESF implementation decision #5 sets the Phase III bridge rules.</Help></>} pad={false}
         right={<span className="tabs"><button className={!kind ? 'on' : ''} onClick={() => setKind(null)}>All {d.risks.length}</button>
           {kinds.map(kk => <button key={kk} className={kind === kk ? 'on' : ''} onClick={() => setKind(kk)}>{KIND[kk]} {d.risks.filter((r: any) => r.kind === kk).length}</button>)}</span>}>
         <div style={{ overflowX: 'auto' }}>

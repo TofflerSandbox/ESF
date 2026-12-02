@@ -1,7 +1,7 @@
 /* Gate and managed-exit analysis. */
 import type { PGlite } from '@electric-sql/pglite';
 import { AS_OF } from './config.js';
-import { EXIT_REASONS, GATES, PHASES, TECH_RESULTS, designFor, followOns, laneOk } from './domain.js';
+import { EXIT_REASONS, GATES, LANE_OK, PHASES, TECH_RESULTS, designFor, followOns, laneOk } from './domain.js';
 
 const MONTH = 30.44 * 864e5;
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -197,8 +197,13 @@ export async function gatesData(db: PGlite) {
 export async function laneSummary(db: PGlite) {
   const q = (sql: string) => db.query<any>(sql).then(r => r.rows);
   const [rows, toG3] = await Promise.all([
-    q(`SELECT p.esh_id, p.title, p.esf_phase, p.esf_status, p.pathway, p.esf_synthetic synthetic, l.basis, l.pilot_months, l.returned_at,
-         (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id AND r.exited_at IS NULL) entered
+    q(`SELECT p.esh_id, p.title, p.program_code, p.esf_phase, p.esf_status, p.pathway, p.esf_synthetic synthetic, l.basis, l.basis_note, l.pilot_months, l.returned_at,
+         (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id AND r.exited_at IS NULL) entered,
+         (SELECT o.name FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR' ORDER BY o.name LIMIT 1) sponsor,
+         -- criteria still open at the current gate (Gate A rows count only while on the lane)
+         (SELECT count(*)::int FROM criterion_def d LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id
+           WHERE d.gate = LEAST(p.esf_phase, 4) AND ${LANE_OK}
+             AND (s.status IS NULL OR s.status = 'PENDING' OR (d.non_waivable AND s.status <> 'MET'))) open
        FROM project_lane l JOIN project p ON p.id = l.project_id ORDER BY p.esh_id`),
     // months from entering Stage 0 to passing Gate 3, for every project that has passed Gate 3, by the path it took
     q(`SELECT (EXISTS (SELECT 1 FROM gate_decision a WHERE a.project_id = g.project_id AND a.lane = 'ADOPT' AND a.gate = 0 AND a.outcome = 'PASS')) adopt,
@@ -212,7 +217,11 @@ export async function laneSummary(db: PGlite) {
   const projects = rows.map((r: any) => {
     const m = months(r.entered);
     const stage = r.returned_at ? 'returned' : !live(r) && r.esf_status !== 'AT_SCALE' ? 'stopped' : r.esf_phase === 0 ? 'gateA' : r.esf_phase === 3 ? 'pilot' : 'past';
-    return { esh_id: r.esh_id, title: r.title, basis: r.basis, phase: r.esf_phase, status: r.esf_status, stage, synthetic: r.synthetic,
+    // the adopt-lane step it is at, as drawn on the process map: working toward Gate A, ready for Gate A, in pilot, ready for Gate 3, past Gate 3
+    const ready = live(r) && r.esf_status === 'ACTIVE' && r.open === 0;
+    const step = stage === 'gateA' ? (ready ? 'GATE_A' : 'STAGE0') : stage === 'pilot' ? (ready ? 'GATE_3' : 'PILOT') : stage === 'past' ? 'PAST' : 'LEFT';
+    return { esh_id: r.esh_id, title: r.title, program_code: r.program_code, sponsor: r.sponsor, basis: r.basis, basis_note: r.basis_note, phase: r.esf_phase, status: r.esf_status,
+      stage, step, open: r.open, ready, returned_at: r.returned_at, synthetic: r.synthetic,
       months: m == null ? null : Math.round(m * 10) / 10, pilot_months: r.pilot_months, overrun: stage === 'pilot' && m != null && m > r.pilot_months * 1.5 };
   });
   const n = (s: string) => projects.filter((p: any) => p.stage === s).length;

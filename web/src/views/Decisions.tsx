@@ -21,8 +21,8 @@ export function Decisions() {
   return (
     <div className="home">
       <div className="vhead">
-        <div><h2 className="vt">Senior leader decisions</h2>
-          <div className="vsub">Eleven organizational policy, authority and resource questions that only SES or GOFO leaders can resolve before the ESF can be formally implemented. Each one has options, stakes and an owner; record the decision here when it's made.</div></div>
+        <div><h2 className="vt">ESF implementation decisions</h2>
+          <div className="vsub">Eleven organizational policy, authority and resource questions about the framework itself that only SES or GOFO leaders can resolve before the ESF can be formally implemented. Each one has options, stakes and an owner; record the decision here when it's made. Questions the portfolio raises are on <a href="#/discussions">Senior leader discussions</a>.</div></div>
       </div>
       {msg && <div className={'banner ' + (msg.ok ? 'ok' : 'err')} onClick={() => setMsg(null)}>{msg.t}</div>}
 

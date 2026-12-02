@@ -108,7 +108,7 @@ export function registerMyWork(app: FastifyInstance, db: PGlite, deps: { wrap: W
       add('boards', 'Boards in the next 90 days', 'Open the board book to prepare.',
         boards.map((b: any): Item => ({ title: b.title, what: `${b.items} project${b.items === 1 ? '' : 's'} on the docket`, due: b.board_date, href: `#/boards/${b.id}` })));
       const dec = await get('/api/decisions', me);
-      add('senior', 'Senior leader decisions', 'Policy, authority and resource questions open before the ESF can be formally implemented.',
+      add('senior', 'ESF implementation decisions', 'Policy, authority and resource questions open before the ESF can be formally implemented.',
         dec.rows.filter((r: any) => r.state.status !== 'DECIDED').map((r: any): Item => ({ title: `#${r.ord} ${r.title}`, what: `${r.state.status === 'IN_REVIEW' ? 'In review' : r.state.status === 'DEFERRED' ? 'Deferred' : 'Open'}${r.severity === 'Critical' ? ' · critical' : ''}`,
           due: r.state.due ? iso(r.state.due) : null, href: '#/decisions', tone: r.severity === 'Critical' ? 'warn' : undefined })), '#/decisions');
     }

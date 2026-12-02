@@ -570,3 +570,12 @@ CREATE TABLE IF NOT EXISTS project_customer (
   instrument text,                       -- to confirm with OGC and J8
   synthetic boolean NOT NULL DEFAULT false
 );
+
+-- Senior leader discussions across the portfolio: topics are computed from the data; leaders' status and notes are kept by topic key
+CREATE TABLE IF NOT EXISTS discussion_state (
+  key text PRIMARY KEY,
+  status text NOT NULL DEFAULT 'RAISE' CHECK (status IN ('RAISE','SCHEDULED','DISCUSSED','SETTLED')),
+  forum_date date,
+  note text,
+  updated_by text, updated_at timestamptz
+);

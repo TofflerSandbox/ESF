@@ -5,7 +5,7 @@ import { FreshDot } from '../WhatsNew';
 import { EL_COL, ErrorBox, Loading, OrgList, PhaseChip, StatusChip, d10, exportTable, go, useAsync, ProgramLink } from '../ui';
 import { AssistPanel } from './Assist';
 
-const KEYS = ['q', 'fy', 'element', 'program', 'pm', 'status', 'esfStatus', 'source', 'owner', 'priority', 'mine'] as const;
+const KEYS = ['q', 'fy', 'element', 'program', 'pm', 'status', 'esfStatus', 'source', 'owner', 'priority', 'mine', 'lane'] as const;
 type F = Record<(typeof KEYS)[number], string>;
 
 export function Projects({ initial }: { initial: string }) {
@@ -54,6 +54,7 @@ export function Projects({ initial }: { initial: string }) {
         <select value={f.pm} onChange={e => set('pm', e.target.value)}><option value="">PM: all</option>{meta.pms.map(p => <option key={p.id} value={p.id}>{p.name} ({p.n})</option>)}</select>
         <select value={f.status} onChange={e => set('status', e.target.value)}><option value="">Status: all</option>{['A', 'B', 'C', 'D', 'E'].map(s => <option key={s} value={s}>{s} · {({ A: 'New Start', B: 'Ongoing', C: 'Monitoring', D: 'Completing/Cancelling', E: 'Complete' } as any)[s]}</option>)}</select>
         <select value={f.esfStatus} onChange={e => set('esfStatus', e.target.value)}><option value="">ESF: all</option>{['ACTIVE', 'HOLD', 'AT_SCALE', 'SUNSET', 'DESCOPED'].map(s => <option key={s}>{s}</option>)}</select>
+        <select value={f.lane} onChange={e => set('lane', e.target.value)} aria-label="Path"><option value="">Path: all</option><option value="ADOPT">Adopt lane (Hub proposal)</option></select>
         <select value={f.source} onChange={e => set('source', e.target.value)}><option value="">Phase: any</option><option value="SUGGESTED">Suggested</option><option value="CONFIRMED">Confirmed</option></select>
         <select value={f.owner} onChange={e => set('owner', e.target.value)}><option value="">Aligned to: any</option>{owners.map(o => <option key={o}>{o}</option>)}</select>
         {meta.me.role === 'PM' && <label className="chk"><input type="checkbox" checked={f.mine === '1'} onChange={e => set('mine', e.target.checked ? '1' : '')} /> My projects</label>}

@@ -6,7 +6,7 @@ import { AS_OF, FORUM } from './config.js';
 import { ADOPT_BASIS, ADOPT_DESIGN, EXIT_REASONS, GATE_A, GATES, KOTTER, LANE_OK, PATHWAY_CRIT, PHASES, REROUTE_PHASE, STATUS_LABEL, TECH_RESULTS } from './domain.js';
 import { healthData, homeData } from './home.js';
 import { roiData } from './roi.js';
-import { exitsData, gatesData } from './analysis.js';
+import { exitsData, gatesData, laneSummary } from './analysis.js';
 import { registerOps } from './ops.js';
 import { registerAssist } from './assist.js';
 import { registerRoiAsk } from './roiAsk.js';
@@ -16,9 +16,12 @@ import { OVERLAP_CRIT, overlapsFor, registerOverlap } from './overlap.js';
 import { onGate4Pass, registerRealization, snapshotValue } from './realization.js';
 import { DOC_TYPES } from './esfContent.js';
 import { registerMyWork } from './mywork.js';
+import { registerDiscussions } from './discussions.js';
 import { registerChanges } from './changes.js';
 import { registerDemo } from './demo.js';
 import { registerDrafts } from './drafts.js';
+import { registerDocAsk } from './docAsk.js';
+import { registerRoadmap } from './roadmap.js';
 import { registerSaturation } from './saturation.js';
 import { registerNextSteps } from './nextsteps.js';
 
@@ -149,6 +152,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   }));
   app.get('/api/exits', wrap(async () => exitsData(db)));
   app.get('/api/gates', wrap(async () => gatesData(db)));
+  app.get('/api/adopt-lane', wrap(async () => ({ asOf: AS_OF.toISOString().slice(0, 10), ...(await laneSummary(db)) })));
   app.get('/api/roi', wrap(async req => roiData(db, Math.min(10, Math.max(1, Number((req.query as any).horizon) || 5)))));
   app.get('/api/health', wrap(async req => healthData(db, Number((req.query as any).fy) || await latestFy())));
 
@@ -202,6 +206,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     if (f.pm) add('p.pm_id = ?', Number(f.pm));
     if (f.status) add('p.status_code = ?', f.status);
     if (f.esfStatus) add('p.esf_status = ?', f.esfStatus);
+    if (f.lane === 'ADOPT') where.push('p.id IN (SELECT project_id FROM project_lane)');   // on the adopt lane now, or ever
     if (f.phase) add('p.esf_phase = ?', Number(f.phase));
     if (f.source) add('p.esf_source = ?', f.source);
     if (f.org) add('EXISTS (SELECT 1 FROM project_org po WHERE po.project_id = p.id AND po.org_id = ?)', Number(f.org));
@@ -514,11 +519,14 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   registerOverlap(app, db, { wrap, canEdit, projectByEsh, HttpError });
   registerRealization(app, db, { wrap, requireRole, canEdit, projectByEsh, HttpError });
   registerMyWork(app, db, { wrap });
+  registerDiscussions(app, db, { wrap, requireRole, HttpError });
   registerChanges(app, db, { wrap });
   registerSaturation(app, db, { wrap });
   registerNextSteps(app, db, { wrap });
   registerDemo(app, db, { wrap, requireRole: requireRole as any });
   registerDrafts(app, db, { wrap, projectByEsh: projectByEsh as any });
+  registerDocAsk(app, db, { wrap });
+  registerRoadmap(app, db, { wrap });
 
   /* ── funding, value case, pathways ── */
   const Funding = z.object({ fy: z.number().int().min(2015).max(2040), appropriation: z.enum(['RDT&E BA3', 'RDT&E BA6', 'O&M', 'WCF', 'Procurement']),

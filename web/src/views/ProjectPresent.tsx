@@ -12,6 +12,7 @@ const TIMING: Record<string, string> = { BEFORE_GO_LIVE: 'before go-live', AT_GO
 const isJ68 = (src: string) => /J68|R&D/i.test(src);
 const people = (n: number) => (n < 10 ? 'fewer than 10' : n.toLocaleString('en-US'));
 const NAMES_KEY = 'esh.present.names';
+const OV_BAND: Record<string, string> = { UNDER_10: 'under 10', '10_99': '10–99', '100_999': '100–999', '1000_PLUS': '1,000 or more' };
 
 /** Present one project from its record, in place of a slide deck: for gate boards, sponsor meetings and leadership visits.
     The deck builds itself from the project's phase and skips what does not apply. */
@@ -48,7 +49,8 @@ function buildProject({ r, ns, real }: any, names: boolean, meta: any): { cover:
   const skipped = (ph: number) => wasAdopt && (ph === 1 || ph === 2) && !r.phases.some((x: any) => x.phase === ph);
   const program = meta.programs.find((x: any) => x.code === p.program_code);
   const sponsors = r.orgs.filter((o: any) => o.role === 'SPONSOR').map((o: any) => o.name);
-  const pm = names ? (r.pm?.name ?? 'Not recorded') : 'J68 program manager';
+  // the PM is named whatever the names setting: they own the project and usually present it
+  const pm = r.pm?.name ?? 'Not recorded';
   const who = (c: any) => names && c.contact ? `${c.contact.name}, ${c.label}` : `${c.label}${c.org && c.who !== 'PM' ? ` · ${c.org}` : ''}`;
   const kick = `${esh} · ${exited ? 'Managed exit' : adopt && phIdx === 3 ? 'Adopt-lane pilot' : PH_SHORT[phIdx]}${adopt && phIdx !== 3 ? ' · adopt lane' : ''} · ${program ? program.name : p.program_code ?? 'No program'}`;
   const ask = live ? (p.esf_status === 'HOLD' ? `On hold at ${gName}` : ns.ready ? `Ready for a ${gName} decision` : `Working toward ${gName}`)
@@ -71,7 +73,36 @@ function buildProject({ r, ns, real }: any, names: boolean, meta: any): { cover:
     ],
   };
 
-  /* 2 · value case, and how the promise moved */
+  /* 2 · project overview: what it is, who it is for, and how it fits — no money */
+  const orgsOf = (role: string) => r.orgs.filter((o: any) => o.role === role).map((o: any) => o.name).join(' · ');
+  const scr = r.workforce?.screen;
+  const priorities = [...new Set((r.priorities ?? []).map((x: any) => `${x.owner}: ${x.label}`))] as string[];
+  const period = p.pop_start || p.pop_end ? `${p.pop_start ? d10(p.pop_start) : '?'} – ${p.pop_end ? d10(p.pop_end) : '?'}` : 'Not reported';
+  const okrs = p.okrs ? String(p.okrs).split(/\r?\n|;\s*/).map(s => s.trim()).filter(Boolean) : [];
+  slides.push({ kick: 'Project overview', href: `#/p/${esh}`,
+    title: 'What it is, who it serves, and how it fits', body: <>
+    {p.description ? <p className="pres-desc">{p.description}</p> : <p className="pres-desc">No description reported in the data call.</p>}
+    <div className="pres-facts">
+      <Fact l="Program">{program ? `${program.name} (${p.element_code ?? program.element_code})` : p.program_code ?? 'Not reported'}</Fact>
+      <Fact l="Program manager">{pm}</Fact>
+      <Fact l="Sponsor">{sponsors.join(' · ') || 'Not named'}</Fact>
+      <Fact l="Stakeholders">{orgsOf('STAKEHOLDER') || 'None reported'}</Fact>
+      <Fact l="Transition partner">{orgsOf('TRANSITION_PARTNER') || 'None reported'}</Fact>
+      <Fact l="Transition">{[p.transition_type, p.transition_phase].filter(Boolean).join(' · ') || 'Not reported'}</Fact>
+      <Fact l="Period of performance">{period}</Fact>
+      <Fact l="Charter">{p.charter ?? 'Not reported'}</Fact>
+    </div>
+    {(priorities.length > 0 || okrs.length > 0 || scr || r.customer) && <ul className="pres-list tight ov">
+      {priorities.length > 0 && <li><span><span className="pres-own">Priority alignment</span> {priorities.join(' · ')}</span></li>}
+      {okrs.length > 0 && <li><span><span className="pres-own">OKRs</span> {okrs.join(' · ')}</span></li>}
+      {scr && <li><span><span className="pres-own">Who it changes work for</span> {scr.works_differently === 'NO' ? 'The PM screened no change to how people work.'
+        : `${scr.who ?? 'People not yet named'}${scr.people_band && OV_BAND[scr.people_band] ? ` (${OV_BAND[scr.people_band]} people)` : ''}${scr.change_types?.length ? ` · ${scr.change_types.map((c: string) => CHANGE[c] ?? c).join(', ').toLowerCase()}` : ''}${scr.training === 'YES' ? ' · training needed' : ''}`}
+        {scr.synthetic && <span className="s"> · demo data</span>}</span></li>}
+      {r.customer && <li><span><span className="pres-own">Outside customer</span> {r.customer.customer}{r.customer.instrument ? ` · ${r.customer.instrument}` : ''}</span></li>}
+    </ul>}
+  </> });
+
+  /* 3 · value case, and how the promise moved */
   const primary = r.values.find((v: any) => v.is_primary) ?? r.values[0];
   const snaps = (real.snapshots ?? []).filter((s: any) => s.annual != null);
   slides.push({ kick: 'Value case', href: `#/p/${esh}/value`,
@@ -122,7 +153,7 @@ function buildProject({ r, ns, real }: any, names: boolean, meta: any): { cover:
       ))}</div> });
 
     /* 5 · asks of the room */
-    slides.push({ kick: 'Next steps', href: `#/p/${esh}/gate`,
+    slides.push({ kick: 'Next steps', href: `#/p/${esh}`,
       title: ns.ready ? 'Every criterion is closed: this is ready for a decision' : 'What this project needs, and from whom', body: ns.ready
         ? <p className="pres-desc">{ns.board ? `Docketed for the ${ns.board.title} on ${d10(ns.board.date)}.` : 'Not yet on a board docket; J68 adds it to the next board for this gate.'}</p>
         : <><div className="pres-lead">{ns.steps.filter((s: any) => s.others).length} of {ns.steps.length} open items must be closed by someone other than the program manager. They come first because they take longest.</div>
