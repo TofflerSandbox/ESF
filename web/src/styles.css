@@ -1857,3 +1857,12 @@ button.dc-mx-r:hover{background:#F7F5F0}
 
 h2.vt .vt-scope{color:var(--slate);font-weight:400}
 .scope-note{margin:4px 0 12px}
+.rel-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px}
+.rel{padding:8px 0;border-bottom:1px solid var(--line,#e5e8ee)}
+.rel-h{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.rel-why{margin:4px 0;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.88em}
+.rel-tag{color:var(--slate)}
+.rel-tag.prio{color:var(--spon);font-weight:600}
+@media (max-width:900px){.rel-list{grid-template-columns:1fr}}
+.as-starters{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:8px}
+.as-starters .as-tag{cursor:pointer;text-align:left;border:1px solid var(--line,#dde2ea);background:transparent}

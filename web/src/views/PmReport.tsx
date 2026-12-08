@@ -19,24 +19,30 @@ export function PmReport({ initial }: { initial: string }) {
   const { data: d, error } = useAsync(() => api<any>('/pm-report' + (pmArg ? `?pm=${pmArg}` : '')), [pmArg, meta.me.id]);
   if (error) return <ErrorBox msg={error} />;
   if (!d) return <Loading />;
-  if (!d.pm) return <div className="mw-empty"><b>No program manager has live projects.</b></div>;
   const T = d.totals;
   const fy2 = (f: number) => 'FY' + String(f).slice(2);
+  const onePm = !!d.pm;
+  const whole = d.scope ? d.scope.label : 'Whole J68 portfolio';
   return (
     <div className="rep">
       <div className="vhead">
         <div>
-          <h2 className="vt">Transition report · {d.pm.name}</h2>
-          <div className="vsub">Every live project: where it stands, who takes it, what money it needs, and who to see. Built from the record as of {d10(d.asOf)}; nothing here is typed twice.</div>
+          <h2 className="vt">Transition report · {d.subject.label}</h2>
+          <div className="vsub">
+            {onePm && d.scope ? <>{d.pm.name}’s live projects within {d.scope.label}. </> : null}
+            Every live project: where it stands, who takes it, what money it needs, and who to see. Built from the record as of {d10(d.asOf)}; nothing here is typed twice.
+          </div>
         </div>
-        {d.canPick && (
+        {d.canPick && d.pms.length > 0 && (
           <label className="rep-pick">Program manager
-            <select value={d.pm.id} onChange={e => (location.hash = '#/report?pm=' + e.target.value)}>
+            <select value={d.pm?.id ?? ''} onChange={e => (location.hash = '#/report' + (e.target.value ? '?pm=' + e.target.value : ''))}>
+              <option value="">All ({whole})</option>
               {d.pms.map((x: any) => <option key={x.id} value={x.id}>{x.name} ({x.n})</option>)}
             </select>
           </label>
         )}
       </div>
+      {!d.projects.length ? <div className="mw-empty"><b>No live projects {d.scope ? `for ${d.scope.label}` : 'on record'}.</b></div> : <>
 
       <div className="mw-sum">
         <span><b>{T.projects}</b> live project{T.projects === 1 ? '' : 's'}</span>
@@ -61,6 +67,7 @@ export function PmReport({ initial }: { initial: string }) {
                 <td>
                   <a className="rep-t" href={'#/p/' + p.esh_id}>{p.title}</a>
                   <div className="rep-s mono">{p.esh_id} · {PH_SHORT[p.phase]}{p.status === 'HOLD' ? ' · on hold' : ''}{p.program_code ? ` · ${p.program_code}` : ''}</div>
+                  {!onePm && p.pm && <div className="rep-s">PM {p.pm}</div>}
                   {p.flags.map((f: any, i: number) => <div key={i} className={'rep-flag ' + f.tone}>{f.t}</div>)}
                 </td>
                 <td>
@@ -98,6 +105,7 @@ export function PmReport({ initial }: { initial: string }) {
           })}
         </tbody>
       </table>
+      </>}
       <div className="note">Funding is every funding line on record, by source. “Who takes it” is the transition pathway: the sponsor commits the receiving organization, funding line and (Path B) POM year. Use Print / PDF to hand it to leadership.</div>
     </div>
   );

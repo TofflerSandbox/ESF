@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useMeta } from '../App';
 import { useSort } from '../sort';
@@ -18,6 +18,8 @@ export function Exits() {
   const [tech, setTech] = useState<string | null>(null);
   const [gate, setGate] = useState<number | null>(null);
   const [q, setQ] = useState('');
+  const [aside, setAside] = useState<boolean>(() => { try { return localStorage.getItem('esh.exitask.open') !== '0'; } catch { return true; } });
+  const toggleAside = (v: boolean) => { setAside(v); try { localStorage.setItem('esh.exitask.open', v ? '1' : '0'); } catch { /* storage unavailable */ } };
   const rowsAll: any[] = d?.rows ?? [];
   const filtered = rowsAll.filter(r => (reason == null || String(r.reason) === reason) && (tech == null || String(r.technical) === tech) && (gate == null || r.gate === gate)
     && (!q || `${r.title} ${r.esh_id} ${r.program_name} ${r.rationale ?? ''}`.toLowerCase().includes(q.toLowerCase())));
@@ -31,10 +33,11 @@ export function Exits() {
   const filters = [reason != null && d.byReason.find((r: any) => String(r.reason) === reason)?.label, tech != null && (d.tech[tech] ?? 'Not recorded'), gate != null && `Gate ${gate}`].filter(Boolean);
 
   return (
-    <div className="home">
+    <div className={'proj-layout' + (aside ? ' with-aside' : '')}>
+    <div className="home proj-main">
       <div className="vhead">
         <div><div className="crumb"><a href="#/board">Pipeline</a> / Managed exits</div>
-          <h2 className="vt">Managed exits</h2>
+          <h2 className="vt">Managed exits {!aside && <button className="as-open" onClick={() => toggleAside(true)}>✦ Ask about exits</button>}</h2>
           <div className="vsub">Projects stopped at a gate before reaching scale (sunset or descoped). Why did they stop, did they work, and what came after? A documented exit is the framework working, not a failure.</div></div>
       </div>
 
@@ -124,5 +127,103 @@ export function Exits() {
       </Card>
       <div className="note" style={{ marginTop: 8 }}>Hover a row to read the gate authority's rationale. New stop decisions require a reason and a technical result, so this analysis builds as the Hub is used.</div>
     </div>
+    {aside && <AskExits onClose={() => toggleAside(false)} />}
+    </div>
+  );
+}
+
+function Prose({ text }: { text: string }) {
+  return <>{text.split('\n\n').map((p, i) => <p key={i}>{p.split(/(\*\*[^*]+\*\*)/).map((x, j) => x.startsWith('**') ? <b key={j}>{x.slice(2, -2)}</b> : <Fragment key={j}>{x}</Fragment>)}</p>)}</>;
+}
+
+/* ── ask about exits: right-hand sidebar, answered on this machine ── */
+type Turn = { q: string; a?: any; err?: string };
+const STARTERS = ['Which stopped projects are worth a second look?', 'Which projects worked but had no owner?', 'Why do projects stop, by gate?', 'What did we learn from stopped fuel projects?', 'Costliest exits since 2023'];
+
+function AskExits({ onClose }: { onClose: () => void }) {
+  const [turns, setTurns] = useState<Turn[]>(() => { try { return JSON.parse(sessionStorage.getItem('esh.exitask') ?? '[]'); } catch { return []; } });
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState<Record<number, boolean>>({});
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { try { sessionStorage.setItem('esh.exitask', JSON.stringify(turns.slice(-6))); } catch { /* storage unavailable */ } end.current?.scrollIntoView({ block: 'end' }); }, [turns]);
+
+  const ask = async (text: string) => {
+    const t = text.trim(); if (!t || busy) return;
+    setQ(''); setBusy(true); setTurns(x => [...x, { q: t }]);
+    try {
+      const a = await api('/exits/ask', { method: 'POST', body: { q: t } });
+      setTurns(x => x.map((y, i) => (i === x.length - 1 ? { ...y, a } : y)));
+    } catch (e: any) {
+      setTurns(x => x.map((y, i) => (i === x.length - 1 ? { ...y, err: String(e.message) } : y)));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <aside className="assist" aria-label="Ask about exits">
+      <div className="as-head">
+        <div>
+          <b>Ask about exits</b>
+          <small>Explore the projects stopped before scale: why they stopped, whether they worked, what was learned, and which are worth a second look. Filter by reason, gate, program, sponsor, year or topic.</small>
+        </div>
+        <div className="as-actions">
+          {turns.length > 0 && <button className="as-new" onClick={() => { setTurns([]); setMore({}); setQ(''); }} disabled={busy} title="Clear this conversation and start again">New chat</button>}
+          <button className="as-x" onClick={onClose} title="Hide" aria-label="Hide the exits assistant">⟩</button>
+        </div>
+      </div>
+
+      <div className="as-body">
+        {!turns.length && <div className="as-empty"><p>Ask a question below, or start with one of these. Answers use the same records as this page.</p>
+          <div className="as-starters">{STARTERS.map(x => <button key={x} className="as-tag f" onClick={() => ask(x)}>{x}</button>)}</div></div>}
+        {turns.map((t, i) => {
+          const a = t.a;
+          const rows = a ? a.rows : [];
+          const shown = more[i] ? rows : rows.slice(0, 5);
+          return (
+            <div key={i} className="as-turn">
+              <div className="as-q">{t.q}</div>
+              {t.err && <div className="as-a err">{t.err}</div>}
+              {!a && !t.err && <div className="as-a muted">Working it out…</div>}
+              {a && (
+                <div className="as-a">
+                  {a.chips.length > 0 && <div className="as-tags">{a.chips.map((c: string) => <span key={c} className="as-tag f">{c}</span>)}</div>}
+                  <div className="ra-text"><Prose text={a.answer} /></div>
+                  {a.groups ? (
+                    <div className="ra-groups">{a.groups.map((g: any) => (
+                      <div key={g.k} className="ra-g"><span className="ra-gl">{g.k}</span><span className="ra-gm">{g.n} stopped · {$(g.cost)} spent · {g.worked} worked at least in part</span></div>
+                    ))}</div>
+                  ) : shown.map((p: any) => (
+                    <a key={p.esh_id} className="as-hit" href={'#/p/' + p.esh_id} style={{ borderLeftColor: REASON_COL[String(p.reason)] }}>
+                      <span className="as-hit-top">
+                        <span className="mono code">{p.esh_id}</span>
+                        <span className="sm">Gate {p.gate}{p.decided_at ? ` · ${d10(p.decided_at)}` : ''}</span>
+                        {p.program_code && <ProgramLink code={p.program_code} />}
+                      </span>
+                      <span className="as-ttl">{p.title}</span>
+                      <span className="as-snip"><span style={{ color: REASON_COL[String(p.reason)], fontWeight: 600 }}>{p.reason_label}</span>
+                        {' · '}<span style={{ color: TECH_COL[String(p.technical)] === '#CFCBBF' ? undefined : TECH_COL[String(p.technical)] }}>{p.technical ? a.tech[p.technical] : 'technical result not recorded'}</span>
+                        {p.cost ? <> · {$(p.cost)} spent</> : null}</span>
+                      {p.rationale && <span className="as-why">{p.rationale}</span>}
+                      {p.next?.length > 0 && <span className="as-why">Continued as: {p.next.map((n: any) => n.title).join('; ')}</span>}
+                    </a>
+                  ))}
+                  {!a.groups && rows.length > 5 && <button className="as-link" onClick={() => setMore(m => ({ ...m, [i]: !m[i] }))}>{more[i] ? 'Show fewer' : `Show all ${rows.length}`}</button>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </div>
+
+      <form className="as-in" onSubmit={e => { e.preventDefault(); ask(q); }}>
+        <textarea rows={2} value={q} placeholder="Ask about stopped projects…" onChange={e => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(q); } }} />
+        <div className="as-foot">
+          <small title="Answered on this machine from the Hub's own records. Nothing is sent to an outside service.">Runs locally · no data leaves this machine</small>
+          <button type="submit" disabled={busy || !q.trim()}>Ask</button>
+        </div>
+      </form>
+    </aside>
   );
 }

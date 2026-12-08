@@ -10,9 +10,10 @@ import { exitsData, gatesData, laneSummary } from './analysis.js';
 import { registerOps } from './ops.js';
 import { registerAssist } from './assist.js';
 import { registerRoiAsk } from './roiAsk.js';
+import { registerExitsAsk } from './exitsAsk.js';
 import { orgOwnership, registerOwnership } from './ownership.js';
 import { registerPrograms } from './programs.js';
-import { OVERLAP_CRIT, overlapsFor, registerOverlap } from './overlap.js';
+import { OVERLAP_CRIT, overlapsFor, registerOverlap, relatedTo } from './overlap.js';
 import { onGate4Pass, registerRealization, snapshotValue } from './realization.js';
 import { DOC_TYPES } from './esfContent.js';
 import { registerMyWork } from './mywork.js';
@@ -181,6 +182,11 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     const { scope, label, kind } = await scopeOf(me, fy);
     const [home, roi] = await Promise.all([homeData(db, fy, await readyProjects(db), scope), roiData(db, 5, scope?.ids ?? null)]);
     const out: any = { ...home, scope: { kind, label, projects: scope ? scope.ids.size : null, owners: scope?.owners ?? [] }, roi: { byPath: roi.byPath, summary: roi.summary } };
+    // projects the seat is not linked to that work on its priorities or read like its projects (for the R&D visit's project discussion)
+    if (scope) {
+      const pri = scope.owners.length ? (await db.query<{ id: number }>('SELECT id FROM priority WHERE fy = $1 AND owner = ANY($2)', [fy, scope.owners])).rows.map(r => r.id) : [];
+      out.related = await relatedTo(db, scope.ids, pri, 12, kind === 'SPONSOR');
+    }
     // the seat's presentation (R&D <> this organization) also needs its project list and what R&D needs from it
     if ((req.query as any).deck === '1' && scope) {
       const orgId = kind === 'SPONSOR' ? me.org_id : null;
@@ -569,6 +575,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   registerOps(app, db, { wrap, requireRole, requireEdit, canEdit, projectByEsh, recordGate, Gate, HttpError, latestFy });
   registerAssist(app, db, { wrap });
   registerRoiAsk(app, db, { wrap });
+  registerExitsAsk(app, db, { wrap });
   registerOwnership(app, db, { wrap });
   registerPrograms(app, db, { wrap, HttpError });
   registerOverlap(app, db, { wrap, canEdit, projectByEsh, HttpError });
@@ -577,7 +584,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   registerDiscussions(app, db, { wrap, requireRole, HttpError });
   registerChanges(app, db, { wrap });
   registerSaturation(app, db, { wrap });
-  registerNextSteps(app, db, { wrap });
+  registerNextSteps(app, db, { wrap, scopeOf: async (me: User) => { const s = await scopeOf(me, await latestFy()); return { ids: s.scope?.ids ?? null, label: s.label, kind: s.kind }; } });
   registerDemo(app, db, { wrap, requireRole: requireRole as any });
   registerDrafts(app, db, { wrap, projectByEsh: projectByEsh as any });
   registerDocAsk(app, db, { wrap });

@@ -170,6 +170,8 @@ function PortfolioView({ scoped }: { scoped: boolean }) {
         </Card>
       </div>
 
+      {narrowed && d.related && <Related r={d.related} who={sc.kind === 'PM' ? 'you' : sc.label} />}
+
       <div className="grid3">
         <Card title="What needs a decision" id="decisions" pad={false}>
           {d.decisions.map((x: any, i: number) => (
@@ -194,5 +196,38 @@ function PortfolioView({ scoped }: { scoped: boolean }) {
       </div>
       </>}
     </div>
+  );
+}
+
+/** Projects the seat is not linked to that work on its priorities or read like its own projects, with who to contact.
+    Found with the overlap check's similarity index; the same effort under another record is left out. */
+function Related({ r, who }: { r: { items: any[]; total: number }; who: string }) {
+  const [all, setAll] = useState(false);
+  const items = all ? r.items : r.items.slice(0, 6);
+  return (
+    <Card title="Projects you may want to know about" id="related"
+      right={<span className="hint">not linked to {who} · they work on your priorities or resemble your projects</span>}>
+      {r.items.length === 0 ? <div className="sub">No unlinked project works on these priorities or closely resembles these projects.</div> : <>
+        <div className="rel-list">
+          {items.map(x => (
+            <div key={x.esh_id} className="rel">
+              <div className="rel-h">
+                <a href={'#/p/' + x.esh_id}><b>{x.title}</b></a>
+                <span className="pill">{x.esf_status === 'AT_SCALE' ? 'At scale' : x.esf_phase != null ? PH_SHORT[x.esf_phase] : '—'}</span>
+              </div>
+              <div className="rel-why">
+                {x.priorities.map((p: string) => <span key={p} className="rel-tag prio">Works on your priority: {p}</span>)}
+                {x.like && (x.like.same
+                  ? <span className="rel-tag prio">Same effort as your <a href={'#/p/' + x.like.esh_id}>{x.like.title}</a>, run for {x.sponsors ?? 'another organization'}</span>
+                  : <span className="rel-tag">Resembles <a href={'#/p/' + x.like.esh_id}>{x.like.title}</a>{x.like.why.length ? <> · shared: {x.like.why.slice(0, 3).join(', ')}</> : null}</span>)}
+              </div>
+              <div className="sub">{x.esh_id}{x.sponsors ? ` · Sponsor: ${x.sponsors}` : ''}{x.pm ? ` · PM ${x.pm}` : ''}</div>
+            </div>
+          ))}
+        </div>
+        {r.items.length > 6 && <button className="link" onClick={() => setAll(v => !v)}>{all ? 'Show fewer' : `Show all ${r.items.length}`}</button>}
+        {r.total > r.items.length && <div className="chart-note">{r.total} projects matched; the closest {r.items.length} are shown.</div>}
+      </>}
+    </Card>
   );
 }

@@ -174,13 +174,21 @@ function stepsOf(L: Awaited<ReturnType<typeof load>>, p: any) {
   return { ...base, applicable: true, done: at.length - steps.length, total: at.length, ready: steps.length === 0 && p.esf_status === 'ACTIVE', hold_reason: p.hold_reason, board: slot, nextBoard, steps };
 }
 
-/** Next steps for one project (by ESH id) or for every live project of one PM. */
-export async function nextSteps(db: PGlite, f: { esh?: string; pmId?: number }) {
-  const L = f.esh ? await load(db, 'p.esh_id = $1', [f.esh]) : await load(db, `p.pm_id = $1 AND p.esf_status IN ('ACTIVE','HOLD')`, [f.pmId]);
+/** Next steps for one project (by ESH id), or for every live project of one PM and/or inside a set of project ids
+ *  (a seat's scope). With neither pmId nor ids, every live project. */
+export async function nextSteps(db: PGlite, f: { esh?: string; pmId?: number | null; ids?: number[] | null }) {
+  if (f.esh) { const L = await load(db, 'p.esh_id = $1', [f.esh]); return { L, rows: L.projects.map((p: any) => stepsOf(L, p)) }; }
+  const where = [`p.esf_status IN ('ACTIVE','HOLD')`], params: unknown[] = [];
+  if (f.pmId != null) { params.push(f.pmId); where.push(`p.pm_id = $${params.length}`); }
+  if (f.ids) { params.push(f.ids); where.push(`p.id = ANY($${params.length}::int[])`); }
+  const L = await load(db, where.join(' AND '), params);
   return { L, rows: L.projects.map((p: any) => stepsOf(L, p)) };
 }
 
-export function registerNextSteps(app: FastifyInstance, db: PGlite, deps: { wrap: Wrap }) {
+/** The seat the request comes from, narrowed to its projects (null = the whole portfolio). Provided by api.ts. */
+type ScopeOf = (me: any) => Promise<{ ids: Set<number> | null; label: string; kind: string }>;
+
+export function registerNextSteps(app: FastifyInstance, db: PGlite, deps: { wrap: Wrap; scopeOf: ScopeOf }) {
   app.get('/api/projects/:esh/next-steps', deps.wrap(async req => {
     const { rows } = await nextSteps(db, { esh: (req.params as any).esh });
     if (!rows.length) throw new HttpError(404, `No project ${(req.params as any).esh}`);
@@ -203,13 +211,19 @@ export function registerNextSteps(app: FastifyInstance, db: PGlite, deps: { wrap
 
   /* ── the PM's transition report: every live project, where it is, who takes it, what money it needs, who to see ── */
   app.get('/api/pm-report', deps.wrap(async (req, me) => {
+    // Whose report: a PM sees their own projects; any other seat sees the live projects in its scope (an MSC its own
+    // projects, a J-code office the projects on its priorities); enterprise seats see the whole live portfolio.
+    // Everyone but a PM can narrow it to one program manager.
+    const isPm = me.role === 'PM' && me.person_id != null;
+    const sc = isPm ? null : await deps.scopeOf(me);
+    const ids = sc?.ids ? [...sc.ids] : null;
     const pms = (await db.query<any>(`SELECT pe.id, pe.name, count(*)::int n FROM project p JOIN person pe ON pe.id = p.pm_id
-      WHERE p.esf_status IN ('ACTIVE','HOLD') GROUP BY pe.id ORDER BY pe.name`)).rows;
+      WHERE p.esf_status IN ('ACTIVE','HOLD') AND ($1::int[] IS NULL OR p.id = ANY($1::int[])) GROUP BY pe.id ORDER BY pe.name`, [ids])).rows;
     const asked = Number((req.query as any).pm) || null;
-    const pmId = asked ?? (me.role === 'PM' ? me.person_id : null) ?? pms[0]?.id ?? null;
-    if (pmId == null) return { asOf: iso(AS_OF), pms, pm: null, projects: [], totals: null };
-    const { L, rows } = await nextSteps(db, { pmId });
-    const pm = pms.find((x: any) => x.id === pmId) ?? { id: pmId, name: (await db.query<any>('SELECT name FROM person WHERE id = $1', [pmId])).rows[0]?.name ?? '—' };
+    const pmId = isPm ? me.person_id : asked && pms.some((x: any) => x.id === asked) ? asked : null;
+    const { L, rows } = await nextSteps(db, { pmId, ids });
+    const pm = pmId == null ? null : pms.find((x: any) => x.id === pmId) ?? { id: pmId, name: (await db.query<any>('SELECT name FROM person WHERE id = $1', [pmId])).rows[0]?.name ?? '—' };
+    const subject = pm ? { kind: 'PM', label: pm.name } : { kind: sc?.kind ?? 'ENTERPRISE', label: sc?.label ?? 'Whole J68 portfolio' };
     const fy = AS_OF.getUTCMonth() >= 9 ? AS_OF.getUTCFullYear() + 1 : AS_OF.getUTCFullYear();
     const nextPom = (() => { const y = AS_OF.getUTCMonth() >= 6 ? AS_OF.getUTCFullYear() + 1 : AS_OF.getUTCFullYear(); return new Date(Date.UTC(y, 6, 1)); })();
     const daysToPom = Math.round((nextPom.getTime() - AS_OF.getTime()) / 864e5);
@@ -251,6 +265,6 @@ export function registerNextSteps(app: FastifyInstance, db: PGlite, deps: { wrap
       flagged: projects.filter((x: any) => x.flags.some((f: any) => f.tone === 'warn')).length,
       daysToPom, pomDate: iso(nextPom), fy,
     };
-    return { asOf: iso(AS_OF), pms, pm, projects, totals, canPick: me.role !== 'PM' };
+    return { asOf: iso(AS_OF), pms, pm, subject, scope: sc ? { kind: sc.kind, label: sc.label } : null, projects, totals, canPick: !isPm };
   }));
 }

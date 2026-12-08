@@ -126,6 +126,52 @@ export async function overlapsFor(q: Q, projectId: number) {
   return { candidates, unresolvedStrong: candidates.filter(c => c.strong && !c.link) };
 }
 
+/** Projects a seat may want to know about: live or at-scale projects it is not linked to that either work on its own priorities
+    or read like its own projects (the same similarity index as the overlap check, at the "worth a look" threshold).
+    Each comes with the reasons, the seat's project it resembles, and who to contact (sponsors and PM). */
+export async function relatedTo(q: Q, scopeIds: Set<number>, priorityIds: number[], limit = 12, keepSameEffort = false) {
+  const I = await index(q);
+  type Hit = { id: number; prios: Set<string>; best: { s: number; seed: Doc; why: string[]; same: boolean } | null };
+  const hits = new Map<number, Hit>();
+  const hit = (id: number) => hits.get(id) ?? hits.set(id, { id, prios: new Set(), best: null }).get(id)!;
+  const ok = (d: Doc) => !scopeIds.has(d.id) && ['ACTIVE', 'HOLD', 'AT_SCALE'].includes(d.esf_status ?? '');
+
+  // The same effort under another record (a later phase, a copy) is not news to a PM or an office: it is their own lineage.
+  // To a sponsoring organization it is: the same work run for another supply chain is one it could join, so sponsors keep it, labelled.
+  // A pair judged not related is dropped for everyone.
+  const L = await linksOf(q, [...scopeIds]);
+  const sameEffort = (x: number, y: number, sameName: boolean) => sameName || ['FOLLOW_ON', 'DUPLICATE'].includes(L.get(x, y)?.kind);
+  I.docs.forEach((d, i) => {
+    if (!scopeIds.has(d.id)) return;
+    for (const n of I.nn.get(i) ?? []) {
+      const o = I.docs[n.j];
+      const same = sameEffort(d.id, o.id, n.sameName);
+      if (n.s < POSSIBLE || !ok(o) || L.get(d.id, o.id)?.kind === 'NOT_RELATED' || (same && !keepSameEffort)) continue;
+      const h = hit(o.id);
+      if (!h.best || n.s > h.best.s) h.best = { s: n.s, seed: d, why: n.why, same };
+    }
+  });
+  if (priorityIds.length) {
+    const rows = (await q.query<any>(`SELECT pp.project_id, pri.label FROM project_priority pp JOIN priority pri ON pri.id = pp.priority_id WHERE pp.priority_id = ANY($1)`, [priorityIds])).rows;
+    const byId = new Map(I.docs.map(d => [d.id, d]));
+    for (const r of rows) { const d = byId.get(r.project_id); if (d && ok(d)) hit(d.id).prios.add(r.label); }
+  }
+  const rank = (h: Hit) => (h.prios.size ? 1 : 0) + (h.best ? h.best.s : 0);
+  const top = [...hits.values()].sort((a, b) => rank(b) - rank(a)).slice(0, limit);
+  if (!top.length) return { items: [], total: 0 };
+  const ids = top.map(h => h.id);
+  const who = new Map((await q.query<any>(`SELECT p.id, pe.name pm,
+      (SELECT string_agg(o.name, ' · ' ORDER BY o.name) FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role IN ('SPONSOR','CO_SPONSOR')) sponsors
+    FROM project p LEFT JOIN person pe ON pe.id = p.pm_id WHERE p.id = ANY($1)`, [ids])).rows.map((r: any) => [r.id, r]));
+  const byId = new Map(I.docs.map(d => [d.id, d]));
+  const items = top.map(h => {
+    const d = byId.get(h.id)!, w = who.get(h.id) ?? {};
+    return { esh_id: d.esh_id, title: d.title, esf_phase: d.esf_phase, esf_status: d.esf_status, pm: w.pm ?? null, sponsors: w.sponsors ?? null,
+      priorities: [...h.prios], like: h.best ? { esh_id: h.best.seed.esh_id, title: h.best.seed.title, score: Math.round(h.best.s * 100) / 100, why: h.best.why, same: h.best.same } : null };
+  });
+  return { items, total: hits.size };
+}
+
 /** Every pair at or above a score, once each (for seeding and reports). */
 export async function pairsAbove(q: Q, min: number) {
   const I = await index(q);

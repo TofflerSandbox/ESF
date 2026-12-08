@@ -378,6 +378,25 @@ function buildOrg(d: any, who: string): Slide[] {
     });
   }
 
+  // projects the organization is not part of that work on its priorities or resemble its own: the visit's project discussion
+  const rel: any[] = d.related?.items ?? [];
+  if (rel.length) {
+    slides.push({
+      kick: 'Worth knowing about', title: `Projects ${who} isn't part of that may matter to it`,
+      body: <>
+        <div className="pres-lead">Found by the Hub's overlap check: these work on {who}'s priorities or read like its own projects. Joining an ongoing project costs nothing to start.</div>
+        <table className="pres-tbl"><thead><tr><th>Project</th><th>Phase</th><th>Why it may matter</th><th>Who runs it</th></tr></thead>
+          <tbody>{rel.slice(0, 6).map((x: any) => (
+            <tr key={x.esh_id}><td><b>{x.title}</b><div className="s">{x.esh_id}</div></td>
+              <td>{x.esf_status === 'AT_SCALE' ? 'At scale' : x.esf_phase != null ? PH_SHORT[x.esf_phase] : '—'}</td>
+              <td>{x.priorities.length ? <div>Works on: {x.priorities.join('; ')}</div> : null}
+                {x.like ? <div className="s">{x.like.same ? 'Same effort as ' : 'Resembles '}{x.like.title}{x.like.why.length ? ` · ${x.like.why.slice(0, 3).join(', ')}` : ''}</div> : null}</td>
+              <td className="s">{x.sponsors ?? '—'}{x.pm ? <div>PM {x.pm}</div> : null}</td></tr>
+          ))}</tbody></table>
+      </>, href: '#/',
+    });
+  }
+
   slides.push(
     {
       kick: 'Funding', title: 'Who pays at each phase',
