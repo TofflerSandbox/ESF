@@ -1854,3 +1854,6 @@ button.dc-mx-r:hover{background:#F7F5F0}
 .rm-key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--slate);margin-top:4px}
 .rm-key i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:4px;border:2px solid #002060}
 .rm-key i.f{background:#002060}.rm-key i.e{background:#fff}.rm-key i.d{background:#8A8378;border-color:#8A8378}.rm-key i.l{background:#fff;border-color:#CE0F3E}
+
+h2.vt .vt-scope{color:var(--slate);font-weight:400}
+.scope-note{margin:4px 0 12px}

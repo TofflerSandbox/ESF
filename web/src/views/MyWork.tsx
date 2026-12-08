@@ -8,6 +8,10 @@ const ROLE_SUB: Record<string, string> = {
   SPONSOR: 'What your organization owes: signatures, transition pathways, benefit reports and review actions',
   AUTHORITY: 'Decisions waiting on you, boards coming up, and open ESF implementation decisions',
   J1: 'Workforce items holding a gate, changes going live, and review actions for J1',
+  J6: 'Zero trust screens, ATO plans and sandbox connectivity holding a gate',
+  J7: 'Contracting routes, bridge eligibility and closeouts holding a gate',
+  J8: 'ROI certifications, funding mechanisms, and benefit reports to validate',
+  OGC: 'Bridge-eligibility determinations, and where PMs are told to ask you',
   ADMIN: 'Running the process: dockets, data call reviews, realization reviews and R&D actions',
 };
 

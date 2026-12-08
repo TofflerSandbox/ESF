@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, getUserId, setUserId } from './api';
 import { ErrorBox, Loading, PH_SHORT } from './ui';
-import { Dashboard } from './views/Dashboard';
+import { Dashboard, Portfolio } from './views/Dashboard';
 import { Pipeline } from './views/Pipeline';
 import { Discussions } from './views/Discussions';
 import { Phase } from './views/Phase';
@@ -35,7 +35,7 @@ import { ChangesProvider, WhatsNew } from './WhatsNew';
 import { DemoControls, PageBoundary } from './Safety';
 import { Next } from './views/Next';
 import { PmReport } from './views/PmReport';
-import { Present } from './views/Present';
+import { OrgPresent, Present } from './views/Present';
 import { ProjectPresent } from './views/ProjectPresent';
 
 export type Meta = {
@@ -76,14 +76,15 @@ const useHash = () => {
 type NavItem = { h: string; r: string; l: string; i: string; roles?: string[] };
 /** Left navigation. Administration is shown only to the roles that use it: phase review is the admin's onboarding queue,
     the audit log is for the admin and the gate authority (every project record keeps its own audit trail for everyone). */
-const WORK_ROLES = ['ADMIN', 'AUTHORITY', 'SPONSOR', 'J1', 'PM'];
+const WORK_ROLES = ['ADMIN', 'AUTHORITY', 'SPONSOR', 'J1', 'J6', 'J7', 'J8', 'OGC', 'PM'];
 const NAV: { g: string; items: NavItem[] }[] = [
   { g: '', items: [
+    { h: '', r: 'dash', l: 'Dashboard', i: 'gauge' },
     { h: 'me', r: 'me', l: 'My work', i: 'inbox', roles: WORK_ROLES },
     { h: 'org/ME', r: 'myorg', l: 'My organization', i: 'star', roles: ['SPONSOR'] },
   ] },
   { g: 'Portfolio', items: [
-    { h: '', r: 'dash', l: 'Dashboard', i: 'grid' }, { h: 'board', r: 'board', l: 'Pipeline', i: 'flow' },
+    { h: 'portfolio', r: 'portfolio', l: 'Portfolio', i: 'grid' }, { h: 'board', r: 'board', l: 'Pipeline', i: 'flow' },
     { h: 'projects', r: 'projects', l: 'Projects', i: 'list' }, { h: 'programs', r: 'programs', l: 'Programs', i: 'layers' }, { h: 'orgs', r: 'orgs', l: 'Organizations', i: 'building' },
     { h: 'report', r: 'report', l: 'Transition report', i: 'file' },
   ] },
@@ -127,6 +128,7 @@ export function App() {
 
   // present mode takes the whole screen: no sidebar, no top bar
   if (/^present\/p\/[A-Za-z0-9-]+$/.test(route)) return <MetaCtx.Provider value={meta}><ProjectPresent key={route} esh={route.slice(10)} /></MetaCtx.Provider>;
+  if (route === 'present/me') return <MetaCtx.Provider value={meta}><OrgPresent /></MetaCtx.Provider>;
   if (/^present(\?|$)/.test(route)) return <MetaCtx.Provider value={meta}><Present /></MetaCtx.Provider>;
 
   const key = meta.me.org_id && route === `org/${meta.me.org_id}` ? 'myorg' : route === '' ? 'dash' :route.split('/')[0] === 'p' || route.split('/')[0] === 'brief' ? '' : route.startsWith('phase/') ? 'board' : route.startsWith('org/') ? 'orgs' : route.startsWith('program') ? 'programs' :route.startsWith('map') ? 'map' : route.startsWith('gates') ? 'gates' : route.startsWith('boards') ? 'boards' : route.split('?')[0];
@@ -136,6 +138,7 @@ export function App() {
   else if (route.startsWith('brief/')) view = <Brief esh={route.slice(6)} />;
   else if (/^board(\?|$)/.test(route)) view = <Pipeline initial={route.split('?')[1] ?? ''} />;
   else if (/^phase\/[0-5]$/.test(route)) view = <Phase key={route} ph={Number(route.slice(6))} />;
+  else if (route === 'portfolio') view = <Portfolio />;
   else if (route.startsWith('projects')) view = <Projects key={route} initial={route.split('?')[1] ?? ''} />;
   else if (route.startsWith('triage')) view = <Triage />;
   else if (route.startsWith('j1')) view = <J1 />;
@@ -196,8 +199,8 @@ export function App() {
               setUserId(id); setUid(id); setMeta(null);
               if (role && role !== 'ADMIN' && WORK_ROLES.includes(role)) location.hash = '#/me';   // each role lands on its own work
             }}>
-              {['ADMIN', 'AUTHORITY', 'SPONSOR', 'J1', 'VIEWER', 'PM'].map(role => (
-                <optgroup key={role} label={{ ADMIN: 'J68 admin', AUTHORITY: 'Gate authority', SPONSOR: 'Sponsoring organizations', J1: 'J1 Human Capital', VIEWER: 'Viewer', PM: 'Program managers' }[role]}>
+              {['ADMIN', 'AUTHORITY', 'SPONSOR', 'J1', 'J6', 'J7', 'J8', 'OGC', 'VIEWER', 'PM'].map(role => (
+                <optgroup key={role} label={{ ADMIN: 'J68 admin', AUTHORITY: 'Gate authority', SPONSOR: 'Sponsoring organizations', J1: 'J1 Human Capital', J6: 'J6 IT and ATO', J7: 'J7 Contracting', J8: 'J8 Finance', OGC: 'General Counsel', VIEWER: 'Viewer', PM: 'Program managers' }[role]}>
                   {meta.users.filter(u => u.role === role).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </optgroup>
               ))}
@@ -217,7 +220,7 @@ export function App() {
               </button>
               <span style={{ flex: 1 }} />
               <WhatsNew />
-              <a className="print-btn" href="#/present" title="Present from the record: a full-screen walk through live views, in place of slides">
+              <a className="print-btn" href={route === '' ? '#/present/me' : '#/present'} title={route === '' ? 'Present R&D and your organization from the record: a full-screen walk through live views' : 'Present the portfolio from the record: a full-screen walk through live views, in place of slides'}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18v12H3z M12 16v4 M8 20h8 M10 8l4 2-4 2z" /></svg>
                 Present
               </a>

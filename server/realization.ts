@@ -97,7 +97,7 @@ export function registerRealization(app: FastifyInstance, db: PGlite, h: Deps) {
       reviews: reviews.map((r: any) => ({ ...r, due_on: iso(r.due_on), held_on: r.held_on ? iso(r.held_on) : null, actions: actions.filter((a: any) => a.review_id === r.id).map((a: any) => ({ ...a, due_on: iso(a.due_on), done_on: a.done_on ? iso(a.done_on) : null })) })),
       snapshots: snaps.map((s: any) => ({ ...s, taken_at: iso(s.taken_at) })),
       costToComplete: p.cost_to_complete != null ? Number(p.cost_to_complete) : null, costToCompleteSynthetic: p.cost_to_complete_synthetic,
-      canReport: owner, canReview: owner, canValidate: ['ADMIN', 'AUTHORITY'].includes(me.role), canEditCost: h.canEdit(me, p),
+      canReport: owner, canReview: owner, canValidate: ['ADMIN', 'AUTHORITY', 'J8'].includes(me.role), canEditCost: h.canEdit(me, p),
       canAct: owner || h.canEdit(me, p) || me.role === 'J1', outcomes: OUTCOME, owners: ACTION_OWNER, asOf: iso(AS_OF),
     };
   }));
@@ -126,7 +126,7 @@ export function registerRealization(app: FastifyInstance, db: PGlite, h: Deps) {
   }));
   // J8 validation (recorded by the admin or a gate authority until J8 has its own seat)
   app.post('/api/projects/:esh/benefits/:period/validate', h.wrap(async (req, me) => {
-    h.requireRole(me, 'ADMIN', 'AUTHORITY');
+    h.requireRole(me, 'ADMIN', 'AUTHORITY', 'J8');
     return db.transaction(async tx => {
       const p = await h.projectByEsh(tx, (req.params as any).esh);
       const period = String((req.params as any).period).slice(0, 7) + '-01';
@@ -166,7 +166,7 @@ export function registerRealization(app: FastifyInstance, db: PGlite, h: Deps) {
       const a = (await tx.query<any>(`SELECT a.*, p.esh_id FROM realization_action a JOIN realization_review r ON r.id = a.review_id JOIN project p ON p.id = r.project_id WHERE a.id = $1`, [Number((req.params as any).id)])).rows[0];
       if (!a) throw new h.HttpError(404, 'No such action');
       const p = await h.projectByEsh(tx, a.esh_id);
-      const ok = me.role === 'ADMIN' || (a.owner === 'J1' && me.role === 'J1') || (a.owner === 'R&D' && h.canEdit(me, p)) || ((a.owner === 'SPONSOR' || a.owner === 'J8') && await isOwner(tx, me, p.id));
+      const ok = me.role === 'ADMIN' || (a.owner === 'J1' && me.role === 'J1') || (a.owner === 'J8' && me.role === 'J8') || (a.owner === 'R&D' && h.canEdit(me, p)) || ((a.owner === 'SPONSOR' || a.owner === 'J8') && await isOwner(tx, me, p.id));
       if (!ok) throw new h.HttpError(403, `This action belongs to ${ACTION_OWNER[a.owner]}`);
       await tx.query(`UPDATE realization_action SET status='DONE', done_on=$2 WHERE id=$1`, [a.id, iso(new Date())]);
       await audit(tx, me.name, 'project', p.esh_id, 'REALIZATION_ACTION_DONE', { status: a.status }, { action: a.text, owner: a.owner });

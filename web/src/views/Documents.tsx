@@ -140,7 +140,10 @@ export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string
   const [tag, setTag] = useState<string | null>(null);
   const types: Record<string, { l: string; gate: number | null; crit: [number, number][]; tags: string[] }> = meta.docTypes ?? {};
   const hasTag = (k: string) => !tag || (types[k]?.tags ?? []).includes(tag);
-  const canUpload = r.canEdit || r.canJ1;
+  // an office seat (J6, J7, J8, OGC) files only its own result types
+  const officeTypes: string[] = r.officeDocs ?? [];
+  const canUpload = r.canEdit || r.canJ1 || officeTypes.length > 0;
+  const pickable = Object.entries(types).filter(([k]) => r.canEdit || r.canJ1 || officeTypes.includes(k));
   const p = r.project;
   const atScale = p.esf_status === 'AT_SCALE' || (p.esf_phase ?? 0) >= 5;
   const cur = atScale ? 5 : Math.min(p.esf_phase ?? 0, 4);
@@ -177,10 +180,10 @@ export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string
         <button aria-pressed={view === 'gate'} className={view === 'gate' ? 'on' : ''} onClick={() => setView('gate')}>By gate</button>
         <button aria-pressed={view === 'date'} className={view === 'date' ? 'on' : ''} onClick={() => setView('date')}>By date</button>
       </span>
-      {canUpload && <button className="link" onClick={() => setOpen(!open)}>{open ? 'cancel' : '+ upload'}</button>}</span>}>
+      {canUpload && <button className="link" onClick={() => { if (!pickable.some(([k]) => k === type)) setType(pickable[0]?.[0] ?? 'OTHER'); setOpen(!open); }}>{open ? 'cancel' : '+ upload'}</button>}</span>}>
       {open && (
         <div className="form" style={{ marginBottom: 10 }}>
-          <select value={type} onChange={e => setType(e.target.value)}>{Object.entries(types).map(([k, v]: any) => <option key={k} value={k}>{v.l}</option>)}</select>
+          <select value={type} onChange={e => setType(e.target.value)}>{pickable.map(([k, v]: any) => <option key={k} value={k}>{v.l}</option>)}</select>
           <input placeholder="Title (defaults to the file name)" value={title} onChange={e => setTitle(e.target.value)} />
           <input type="file" onChange={e => setFile(e.target.files?.[0] ?? null)} />
           <div><button className="btn sm" disabled={!file || busy} onClick={upload}>{busy ? 'Uploading…' : 'Upload'}</button></div>
@@ -217,7 +220,7 @@ export function ProjectDocuments({ r, onChange }: { r: any; onChange: (t: string
                       : s.crit?.status === 'WAIVED' ? <div className="pd-empty waived">Criterion waived · no document needed</div>
                       : <div className={'pd-empty ' + st}>
                           {st === 'passed' ? 'Not on file: the gate passed without it' : st === 'current' ? 'Due for this gate' : `Due at Gate ${g}`}
-                          {canUpload && st !== 'upcoming' && <button className="link" onClick={() => startUpload(s.k)}>upload</button>}
+                          {canUpload && st !== 'upcoming' && pickable.some(([k]) => k === s.k) && <button className="link" onClick={() => startUpload(s.k)}>upload</button>}
                         </div>}
                   </div>
                 ))}</div>}

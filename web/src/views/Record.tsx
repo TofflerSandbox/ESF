@@ -286,13 +286,14 @@ export function Record({ esh: arg }: { esh: string }) {
                   {closed}/{crits.length} closed · {ready ? 'Ready for authority' : 'In work'}</span>;
               })()}>
               {crits.map((c: any) => {
-                const own = c.owner === 'J1' ? r.canJ1 : c.owner === 'SPONSOR' ? r.canSponsor : r.canEdit;
+                const officeOwn = (r.officeCloses ?? []).includes(`${c.gate}.${c.ord}`);   // J6, J7, J8 or OGC closing its own item
+                const own = officeOwn || (c.owner === 'J1' ? r.canJ1 : c.owner === 'SPONSOR' ? r.canSponsor : r.canEdit);
                 const sponsorish = c.owner === 'SPONSOR' || c.proposal;
                 // documents the Hub can draft from the record: the CM Impact Assessment (Gate 2 #6), the CM statement for the senior forum brief
                 // (Gate 3 #6), and the transition plan (Gate 2 #3 "transition path declared", Gate 3 #7 "pathway committed")
                 const draft: DraftKind | null = c.gate === 2 && c.ord === 6 ? 'cm-impact' : c.gate === 3 && c.ord === 6 ? 'cm-statement'
                   : (c.gate === 2 && c.ord === 3) || (c.gate === 3 && c.ord === 7) ? 'transition-plan' : null;
-                return <CriterionRow key={c.id} c={c} canClose={own} canWaive={sponsorish ? r.canDecide : own && !c.non_waivable}
+                return <CriterionRow key={c.id} c={c} canClose={own} canWaive={sponsorish ? r.canDecide : own && !officeOwn && !c.non_waivable}
                   canEdit={(own || (sponsorish && r.canDecide)) && p.esf_source === 'CONFIRMED'} onSave={(b) => act(`/criteria/${c.id}`, 'PUT', b, 'Criterion updated')}
                   onDraft={draft ? () => setDraftOpen(draft) : undefined} />;
               })}

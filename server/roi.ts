@@ -28,9 +28,9 @@ export const REAL_STATUS: Record<string, { l: string; c: string }> = {
   NEW: { l: 'Too early to tell', c: '#7FA7D6' },
 };
 
-export async function roiData(db: PGlite, horizon: number) {
+export async function roiData(db: PGlite, horizon: number, ids?: Set<number> | null) {
   const q = (sql: string, params: unknown[] = []) => db.query<any>(sql, params).then(r => r.rows);
-  const [projects, funding, values, gates, baselines, measures] = await Promise.all([
+  const [allProjects, funding, values, gates, allBaselines, allMeasures] = await Promise.all([
     q(`SELECT p.id, p.esh_id, p.title, p.program_code, pr.name program_name, p.element_code, p.esf_phase, p.esf_status, pe.name pm, p.cost_to_complete::float ctc,
          (SELECT string_agg(o.name, ' · ' ORDER BY o.name) FROM project_org po JOIN org o ON o.id = po.org_id WHERE po.project_id = p.id AND po.role = 'SPONSOR') sponsors
        FROM project p LEFT JOIN person pe ON pe.id = p.pm_id LEFT JOIN program pr ON pr.code = p.program_code`),
@@ -41,6 +41,9 @@ export async function roiData(db: PGlite, horizon: number) {
        FROM benefit_baseline b LEFT JOIN org o ON o.id = b.owner_org_id`),
     q(`SELECT project_id, period, planned::float planned, realized::float realized, method, note FROM benefit_measure ORDER BY project_id, period`),
   ]);
+  // a seat's own dashboard counts only its projects; gate pass rates stay enterprise-wide
+  const inScope = (x: any) => !ids || ids.has(x.project_id ?? x.id);
+  const projects = allProjects.filter(inScope), baselines = allBaselines.filter(inScope), measures = allMeasures.filter(inScope);
 
   /* chance of reaching scale from each phase = product of the remaining gates' pass rates */
   const rate = (g: number) => {

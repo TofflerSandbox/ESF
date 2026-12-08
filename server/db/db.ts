@@ -34,6 +34,7 @@ export async function syncReference(q: { query: PGlite['query'] }) {
     await q.query('UPDATE gate_board SET authority = $2 WHERE authority = $1', [name, FORUM_SEAT]);
   }
   await q.query(`INSERT INTO app_user (name, role) VALUES ('J1 Human Capital Transformation','J1') ON CONFLICT (name) DO NOTHING`);
+  await q.query(`INSERT INTO app_user (name, role) VALUES ('J6 IT and ATO','J6'), ('J7 Contracting','J7'), ('J8 Finance','J8'), ('Office of General Counsel','OGC') ON CONFLICT (name) DO NOTHING`);
   // One sponsor seat per DLA field activity or J-code that sponsors three or more projects. A position, not a person.
   await q.query(`INSERT INTO app_user (name, role, org_id)
     SELECT o.name || ' — sponsor', 'SPONSOR', o.id FROM org o

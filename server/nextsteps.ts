@@ -61,6 +61,10 @@ const HELP: Record<string, Help> = {
   '0.12': { closer: 'PM', ask: ['SPONSOR'], how: 'Agree what the pilot must show and its time box (6 months or less), so the pilot ends in a decision, not a drift.', tab: 'overview' },
   '1.6': { closer: 'J6', how: 'J6 completes the zero trust screen before prototype money is spent (Rev2 of the governance straw man).' },
 };
+/** Criteria ("gate.ord") where an office is listed as "also ask": it advises, someone else closes. */
+export const askedOf = (who: string) => Object.entries(HELP).filter(([, h]) => (h.ask as string[] | undefined)?.includes(who)).map(([k]) => k);
+/** How an item is closed, in a sentence. */
+export const howTo = (key: string) => HELP[key]?.how ?? '';
 export const WHO_LABEL: Record<Who, string> = {
   PM: 'The PM', SPONSOR: 'The sponsor', J1: 'J1 Human Capital', J6: 'J6 (IT / ATO)', J7: 'J7 Contracting', J8: 'J8 Finance',
   J68: 'J68 portfolio office', APL: 'JHU-APL', OGC: 'Office of General Counsel',

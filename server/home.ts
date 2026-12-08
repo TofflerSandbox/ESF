@@ -16,25 +16,30 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 type Ready = { esh_id: string; title: string; gate: number }[];
 
-export async function homeData(db: PGlite, fy: number, ready: Ready) {
+/** Optional scope for a seat's own dashboard: only these projects count, and (when given) only these priority owners' priorities.
+    Gate pass rates stay enterprise-wide, since one organization's handful of decisions is too few to rate a gate. */
+export type HomeScope = { ids: Set<number>; owners: string[] };
+
+export async function homeData(db: PGlite, fy: number, ready: Ready, scope?: HomeScope | null) {
   const q = (sql: string, params: unknown[] = []) => db.query<any>(sql, params).then(r => r.rows);
   const asOf = iso(AS_OF);
   const inFy = (f: number) => `p.id IN (SELECT project_id FROM project_snapshot WHERE fy = ${Number(f)})`;
   const yearAgo = iso(new Date(AS_OF.getTime() - 365 * 864e5));
+  const only = (col: string) => (scope ? ` AND ${col} = ANY('{${[...scope.ids].map(Number).join(',')}}'::int[])` : '');
 
   const [yieldRows, rows, ago, gates, funding, values, paths, prios, fills, holds] = await Promise.all([
     // transition yield per data call, from the snapshots exactly as reported (real data)
     q(`SELECT fy, count(*) FILTER (WHERE status_code IN ('D','E'))::int done,
          count(*) FILTER (WHERE status_code IN ('D','E') AND transition_phase ILIKE 'complete%')::int transitioned
-       FROM project_snapshot GROUP BY fy ORDER BY fy`),
+       FROM project_snapshot WHERE true${only('project_id')} GROUP BY fy ORDER BY fy`),
     q(`SELECT p.id, p.esh_id, p.title, p.esf_phase, p.esf_status, p.esf_source, p.pop_end, p.program_code, p.element_code, p.pm_id, pe.name pm,
          (SELECT max(entered_at) FROM phase_record r WHERE r.project_id = p.id AND r.exited_at IS NULL) entered,
          EXISTS (SELECT 1 FROM project_org po WHERE po.project_id = p.id AND po.role = 'SPONSOR') has_sponsor,
          EXISTS (SELECT 1 FROM project_priority pp JOIN priority pri ON pri.id = pp.priority_id AND pri.fy = $1 WHERE pp.project_id = p.id) aligned
        FROM project p LEFT JOIN person pe ON pe.id = p.pm_id
-       WHERE ${inFy(fy)} AND p.esf_status IN ('ACTIVE','HOLD','AT_SCALE')`, [fy]),
+       WHERE ${inFy(fy)} AND p.esf_status IN ('ACTIVE','HOLD','AT_SCALE')${only('p.id')}`, [fy]),
     q(`SELECT r.phase, count(DISTINCT r.project_id)::int n FROM phase_record r
-       WHERE r.entered_at <= $1::date AND (r.exited_at IS NULL OR r.exited_at > $1::date) GROUP BY r.phase`, [yearAgo]),
+       WHERE r.entered_at <= $1::date AND (r.exited_at IS NULL OR r.exited_at > $1::date)${only('r.project_id')} GROUP BY r.phase`, [yearAgo]),
     q(`SELECT gate, outcome, count(*)::int n FROM gate_decision GROUP BY 1, 2`),
     q(`SELECT f.fy, f.project_id, (f.source ILIKE 'J68%') j68, sum(f.amount)::float amt FROM funding_line f GROUP BY 1, 2, 3`),
     q(`SELECT v.project_id, sum(v.annual_value)::float total, sum(v.annual_value) FILTER (WHERE v.j8_certified)::float cert FROM value_case v GROUP BY 1`),
@@ -43,7 +48,7 @@ export async function homeData(db: PGlite, fy: number, ready: Ready) {
        FROM priority pri LEFT JOIN project_priority pp ON pp.priority_id = pri.id WHERE pri.fy = $1 GROUP BY pri.id ORDER BY pri.owner, pri.ord`, [fy]),
     q(`SELECT project_id, count(*)::int n FROM project_fill GROUP BY 1`),
     q(`SELECT DISTINCT ON (g.project_id) g.project_id, g.gate, g.decided_at, g.rationale FROM gate_decision g JOIN project p ON p.id = g.project_id AND p.esf_status = 'HOLD'
-       WHERE g.outcome = 'HOLD' ORDER BY g.project_id, g.decided_at DESC`),
+       WHERE g.outcome = 'HOLD'${only('g.project_id')} ORDER BY g.project_id, g.decided_at DESC`),
   ]);
 
   const liveRows = rows.filter((r: any) => r.esf_status !== 'AT_SCALE');
@@ -107,7 +112,7 @@ export async function homeData(db: PGlite, fy: number, ready: Ready) {
   const coverage = prios.map((p: any) => {
     const live = (p.pids as number[]).filter(id => ids.has(id));
     return { id: p.id, owner: p.owner, label: p.label, live: live.length, funding: live.reduce((a, id) => a + fundOf(id), 0) };
-  });
+  }).filter((c: any) => !scope || (scope.owners.length ? scope.owners.includes(c.owner) : c.live > 0));
 
   /* ── funding by phase: J68 vs sponsor ── */
   const fundingByPhase = [1, 2, 3, 4, 5].map(ph => {

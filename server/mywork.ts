@@ -3,7 +3,8 @@ import type { PGlite } from '@electric-sql/pglite';
 import { AS_OF } from './config.js';
 import { gatesData } from './analysis.js';
 import { orgOwnership } from './ownership.js';
-import { nextSteps } from './nextsteps.js';
+import { askedOf, nextSteps } from './nextsteps.js';
+import { OFFICE_CLOSES, isOffice, type Office } from './domain.js';
 
 type Wrap = (fn: (req: FastifyRequest, u: any) => Promise<unknown>) => any;
 /** One thing someone owes the process. `due` drives ordering; `tone` warn = overdue or blocking. */
@@ -42,7 +43,7 @@ export function registerMyWork(app: FastifyInstance, db: PGlite, deps: { wrap: W
     const needsGates = ['PM', 'ADMIN', 'AUTHORITY'].includes(me.role);
     const G = needsGates ? await gatesData(db) : null;
     const allProjects = G ? G.gates.flatMap((g: any) => g.projects.map((p: any) => ({ ...p, gate: g.gate }))) : [];
-    const real = ['ADMIN', 'SPONSOR', 'J1'].includes(me.role) ? await get('/api/realization', me) : null;
+    const real = ['ADMIN', 'SPONSOR', 'J1', 'J8'].includes(me.role) ? await get('/api/realization', me) : null;
     const actionItems = (owner: string, filter: (a: any) => boolean = () => true) => (real?.actions ?? []).filter((a: any) => a.owner === owner && filter(a)).map((a: any): Item => ({
       esh_id: a.esh_id, title: a.title, what: `${a.months}-month review action: ${a.text}`, due: a.due_on, href: '#/p/' + a.esh_id, tone: a.overdue ? 'warn' : undefined,
     }));
@@ -125,6 +126,38 @@ export function registerMyWork(app: FastifyInstance, db: PGlite, deps: { wrap: W
       add('golive', 'Going live in the next 90 days', 'Workforce readiness before people are affected.',
         j1.coming.filter((c: any) => iso(c.go_live) >= today && iso(c.go_live) <= in90).map((c: any): Item => ({ esh_id: c.esh_id, title: c.title, what: `${c.headcount < 10 ? '<10' : c.headcount.toLocaleString('en-US')} people affected${c.union_pending ? ' · union notice pending' : ''}`, due: iso(c.go_live), href: '#/p/' + c.esh_id, tone: c.union_pending ? 'warn' : undefined })), '#/j1');
       add('actions', 'Review actions', 'Actions assigned to J1 at realization reviews.', actionItems('J1'), '#/realization');
+    }
+
+    if (isOffice(me.role)) {
+      // open criteria at each project's current gate, for the criteria this office closes (or is asked to advise on)
+      const openAt = (keys: string[]) => keys.length ? q(`SELECT p.esh_id, p.title, d.gate, d.ord, d.text, d.non_waivable, d.lane,
+          (SELECT count(*) FROM criterion_def d2 LEFT JOIN criterion_status s2 ON s2.criterion_id = d2.id AND s2.project_id = p.id
+            WHERE d2.gate = d.gate AND (d2.lane = 'ALL' OR d2.lane = p.pathway) AND coalesce(s2.status, 'PENDING') <> 'PENDING')::int closed,
+          (SELECT count(*) FROM criterion_def d2 WHERE d2.gate = d.gate AND (d2.lane = 'ALL' OR d2.lane = p.pathway))::int total
+        FROM project p JOIN criterion_def d ON d.gate = LEAST(p.esf_phase, 4) AND (d.lane = 'ALL' OR d.lane = p.pathway)
+        LEFT JOIN criterion_status s ON s.criterion_id = d.id AND s.project_id = p.id
+        WHERE p.esf_status IN ('ACTIVE','HOLD') AND p.esf_source = 'CONFIRMED' AND coalesce(s.status, 'PENDING') = 'PENDING'
+          AND (d.gate::text || '.' || d.ord::text) = ANY($1)
+        ORDER BY p.esh_id`, [keys]) : Promise.resolve([]);
+      const gname = (r: any) => (r.lane === 'ADOPT' && r.gate === 0 ? 'Gate A' : `Gate ${r.gate}`);
+      const toItem = (r: any): Item => ({ esh_id: r.esh_id, title: r.title,
+        what: `${gname(r)} · ${r.text}${r.non_waivable ? ' · cannot be waived' : ''} · ${r.closed} of ${r.total} closed${r.closed === r.total - 1 ? ' · the last open item' : ''}`,
+        href: '#/p/' + r.esh_id + '/gate', tone: r.closed === r.total - 1 ? 'warn' : undefined });
+      const closes = await openAt(OFFICE_CLOSES[me.role as Office]);
+      add('closes', 'Items you close, holding a gate', `A project cannot pass its gate while your item is open. Close it on the project's Gate tab with your written result filed as evidence. Projects where yours is the last open item come first.`,
+        closes.map(toItem), '#/gates');
+      const asked = await openAt(askedOf(me.role).filter(k => !OFFICE_CLOSES[me.role as Office].includes(k)));
+      add('asked', 'Where you are asked to advise', 'Another office closes these, but the PM is told to ask you first.',
+        asked.map(toItem), '#/gates');
+      if (me.role === 'J8') {
+        const toValidate = await q(`SELECT p.esh_id, p.title, m.period, m.planned::float planned, m.realized::float realized, m.method FROM benefit_measure m JOIN project p ON p.id = m.project_id
+          WHERE m.method <> 'J8' ORDER BY m.period DESC, p.esh_id`);
+        const usd = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`);
+        add('validate', 'Benefit reports to validate', 'Monthly benefit reported by operational owners after Gate 4. Validating a month locks it.',
+          toValidate.map((r: any): Item => ({ esh_id: r.esh_id, title: r.title, what: `${mo(iso(r.period))} · ${usd(r.realized)} realized against ${usd(r.planned)} planned · ${r.method === 'SYSTEM' ? 'from system data' : 'sponsor estimate'}`,
+            href: '#/p/' + r.esh_id + '/value', tone: r.method === 'SPONSOR' ? 'warn' : undefined })), '#/realization');
+        add('actions', 'Review actions', 'Actions assigned to J8 at realization reviews.', actionItems('J8'), '#/realization');
+      }
     }
 
     if (me.role === 'ADMIN') {

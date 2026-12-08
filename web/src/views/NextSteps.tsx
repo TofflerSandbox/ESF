@@ -15,7 +15,7 @@ export function NextSteps({ esh, onTab, onDraft, compact = false }: { esh: strin
   if (!d) return <Loading />;
   if (!d.applicable) return null;
   const myName = meta.me.name;
-  const you = (c: any) => (c.who === 'PM' && meta.me.role === 'PM' && c.contact?.name === myName) || (c.who === 'SPONSOR' && meta.me.role === 'SPONSOR') || (c.who === 'J1' && meta.me.role === 'J1');
+  const you = (c: any) => (c.who === 'PM' && meta.me.role === 'PM' && c.contact?.name === myName) || (c.who === 'SPONSOR' && meta.me.role === 'SPONSOR') || (c.who === 'J1' && meta.me.role === 'J1') || (['J6', 'J7', 'J8', 'OGC'].includes(c.who) && meta.me.role === c.who);
   const go = (s: any) => {
     const m = /^#\/p\/[^/]+\/(\w+)$/.exec(s.href);
     if (m && onTab) onTab(m[1]); else location.hash = s.href;

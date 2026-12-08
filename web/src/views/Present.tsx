@@ -18,7 +18,7 @@ const READY: Record<string, { l: string; c: string }> = {
 const fmtKpi = (k: any) => k.value == null ? '—' : k.unit === '%' ? `${k.value}%` : k.unit === '$' ? money(k.value) : String(k.value);
 
 /** Present from the record: a full-screen walk through live views, for gate boards and leadership visits, in place of slides. */
-export function Present() {
+export function Present({ exitHref = '#/portfolio' }: { exitHref?: string }) {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -28,7 +28,7 @@ export function Present() {
   if (err) return <DeckMessage>Cannot load the record: {err}</DeckMessage>;
   if (!data) return <DeckMessage>Reading the record…</DeckMessage>;
   const live = data.home.funnel.filter((f: any) => f.phase < 5).reduce((a: number, f: any) => a + f.n, 0);
-  return <Deck slides={build(data)} asOf={data.home.asOf} exitHref="#/" label="Present the portfolio from the record"
+  return <Deck slides={build(data)} asOf={data.home.asOf} exitHref={exitHref} label="Present the portfolio from the record"
     cover={{ eyebrow: 'DLA R&D · portfolio review', title: 'The R&D portfolio, from the record', sub: `${live} live projects moving through the Enterprise Scaling Framework, read live from the Hub.` }} />;
 }
 
@@ -279,4 +279,162 @@ function build({ home, gates, tr, open }: any): Slide[] {
       body: <ul className="pres-list ins">{home.insights.map((x: any, k: number) => <li key={k} className={x.tone ?? ''}><span>{x.t}</span></li>)}</ul>, href: '#/',
     },
   ];
+}
+
+/* ── R&D and one organization: the deck the Present button gives from a seat's own Dashboard ── */
+const ROLE: Record<string, string> = { SPONSOR: 'Sponsor', CO_SPONSOR: 'Co-sponsor', TRANSITION_PARTNER: 'Receiver', STAKEHOLDER: 'Stakeholder', ACADEMIA: 'Academia', MILITARY: 'Military service', OSD_MII: 'OSD MII', VENDOR: 'Industry' };
+const PAGE = 10;
+const fyS = (fy: number) => String(fy).slice(2);
+
+/** Present R&D and this seat's organization: its priorities, its projects, what they cost and return, and what R&D needs from it.
+    Enterprise seats (admin, gate authority, viewer) cover the whole portfolio, so they get the portfolio deck. */
+export function OrgPresent() {
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<any>('/me/dashboard?deck=1').then(setD).catch(e => setErr(String(e.message))); }, []);
+  if (err) return <DeckMessage>Cannot load the record: {err}</DeckMessage>;
+  if (!d) return <DeckMessage>Reading the record…</DeckMessage>;
+  if (d.scope.kind === 'ENTERPRISE') return <Present exitHref="#/" />;
+  const who: string = d.scope.kind === 'PM' ? d.scope.label.replace(/^Projects managed by /, '') : d.scope.label;
+  const live = d.funnel.filter((f: any) => f.phase < 5).reduce((a: number, f: any) => a + f.n, 0);
+  const title = d.scope.kind === 'PM' ? `R&D projects managed by ${who}` : `R&D and ${who}`;
+  const facts: [string, ReactNode][] = [['Projects linked', d.scope.projects], ['Data call', 'FY' + d.fy]];
+  if (d.scope.owners.length) facts.push(['Priorities', d.coverage.length]);
+  return <Deck slides={buildOrg(d, who)} asOf={d.asOf} exitHref="#/" label={`Present ${title} from the record`}
+    cover={{ eyebrow: `DLA R&D · ${who}`, title, sub: `${live} live project${live === 1 ? '' : 's'} moving through the Enterprise Scaling Framework, read live from the Hub.`, facts }} />;
+}
+
+function buildOrg(d: any, who: string): Slide[] {
+  const fy = fyS(d.fy);
+  const live = d.funnel.filter((f: any) => f.phase < 5).reduce((a: number, f: any) => a + f.n, 0);
+  const atScale = d.funnel.find((f: any) => f.phase === 5)?.n ?? 0;
+  const maxN = Math.max(...d.funnel.map((f: any) => f.n), 1);
+  const late = d.funnel.reduce((a: number, f: any) => a + (f.over ?? 0), 0);
+  const covMax = Math.max(...d.coverage.map((c: any) => c.live), 1);
+  const uncovered = d.coverage.filter((c: any) => c.live === 0);
+  const own = d.scope.owners.length > 0;
+  const sponsor = d.scope.kind === 'SPONSOR';
+  const projects: any[] = d.projects ?? [];
+  const pages = projects.length ? Math.ceil(projects.length / PAGE) : 0;
+  const fundMax = Math.max(...d.fundingByPhase.map((f: any) => f.j68 + f.sponsor), 1);
+  const roi = d.roi;
+  const valTotal = roi.byPath.reduce((a: number, p: any) => a + p.annual, 0);
+  const asks = d.asks;
+  const pathName = (p: string) => p.replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+
+  const slides: Slide[] = [
+    {
+      kick: `R&D and ${who}`, title: 'Where things stand today',
+      body: <>
+        <div className="pres-big"><b>{live}</b> live projects<span>·</span><b>{atScale}</b> at scale<span>·</span><b>{d.kpis.find((k: any) => k.key === 'decisions')?.value ?? 0}</b> decisions needed</div>
+        <div className="pres-kpis">{d.kpis.map((k: any) => (
+          <div key={k.key} className="pres-kpi"><b>{fmtKpi(k)}</b><span className="l">{k.label}</span><span className="s">{k.sub}</span>
+            {k.target != null && <span className="t">target {k.unit === '%' ? `${k.target}%` : k.target}</span>}</div>
+        ))}</div>
+      </>, href: '#/',
+    },
+    {
+      kick: 'Priorities', title: own ? `${who}'s FY${fy} priorities, and the projects working on them` : 'The priorities these projects serve',
+      body: <>
+        {!own && <div className="pres-lead">{who} has no priority list of its own for FY{fy}; these are the priorities its projects are aligned to.</div>}
+        {d.coverage.length === 0 ? <div className="pres-lead">None of these projects is aligned to an FY{fy} priority yet.</div> :
+          <div className="pres-who">{d.coverage.map((c: any) => (
+            <div key={c.id} className="pres-wr">
+              <span className="pres-wl">{d.scope.owners.length === 1 ? c.label : `${c.owner} — ${c.label}`}</span>
+              <span className="pres-fb"><i style={{ width: `${100 * c.live / covMax}%` }} /><em>{c.live}</em></span>
+              <span className="pres-fm">{c.live ? `live project${c.live === 1 ? '' : 's'}${c.funding ? ` · ${money(c.funding)} in FY${fy}` : ''}` : 'no project working on it yet'}</span>
+            </div>
+          ))}</div>}
+        {uncovered.length > 0 && <div className="pres-lead" style={{ marginTop: '1em' }}>Not yet covered: {uncovered.map((c: any) => c.label).join(' · ')}</div>}
+      </>, href: '#/',
+    },
+    {
+      kick: 'Pipeline', title: late ? `${late} of these project${late === 1 ? ' is' : 's are'} past the time planned for their phase` : 'Every project is within the time planned for its phase',
+      body: <div className="pres-funnel">{d.funnel.map((f: any) => (
+        <div key={f.phase} className="pres-fr">
+          <span className="pres-fl"><b>{PH_SHORT[f.phase]}</b>{PH_NAME[f.phase]}</span>
+          <span className="pres-fb"><i style={{ width: `${100 * f.n / maxN}%`, background: PH_C[f.phase] }} /><em>{f.n}</em></span>
+          <span className="pres-fm">{f.phase < 5 ? <>{f.medianMonths != null ? `median ${Math.round(f.medianMonths)} mo` : '—'} · designed {f.design[0]}–{f.design[1]} mo{f.over ? <b> · {f.over} over</b> : ''}</> : 'self-sustaining'}</span>
+          <span className="pres-fg" />
+        </div>
+      ))}</div>, href: '#/board',
+    },
+  ];
+
+  for (let pg = 0; pg < pages; pg++) {
+    slides.push({
+      kick: 'Projects', title: pages > 1 ? `The projects (${pg + 1} of ${pages})` : 'The projects',
+      body: <table className="pres-tbl"><thead><tr><th>Project</th><th>Phase</th>{sponsor && <th>{who}'s role</th>}<th>Transition</th><th>FY{fy} funding</th></tr></thead>
+        <tbody>{projects.slice(pg * PAGE, pg * PAGE + PAGE).map((p: any) => {
+          const r = READY[p.path_status ?? 'NONE'] ?? READY.NONE;
+          return (
+            <tr key={p.esh_id}><td><b>{p.title}</b><div className="s">{p.esh_id}{p.pm ? ` · PM ${p.pm}` : ''}{p.esf_status === 'HOLD' ? ' · on hold' : ''}</div></td>
+              <td>{p.esf_status === 'AT_SCALE' ? 'At scale' : p.esf_phase != null ? PH_SHORT[p.esf_phase] : '—'}</td>
+              {sponsor && <td>{(p.roles ?? '').split(',').filter(Boolean).map((x: string) => ROLE[x] ?? x).join(', ') || '—'}</td>}
+              <td><span style={{ color: r.c }}>●</span> {r.l}</td>
+              <td>{p.funding ? money(p.funding) : '—'}</td></tr>
+          );
+        })}</tbody></table>, href: '#/projects',
+    });
+  }
+
+  slides.push(
+    {
+      kick: 'Funding', title: 'Who pays at each phase',
+      body: <>
+        <div className="pres-lead">Healthy projects shift from J68 R&D money to sponsor money by Phase III. FY{fy} funding for these projects:</div>
+        <div className="pres-who">{d.fundingByPhase.map((f: any) => {
+          const t = f.j68 + f.sponsor;
+          return (
+            <div key={f.phase} className="pres-wr">
+              <span className="pres-wl">{PH_SHORT[f.phase]} · {PH_NAME[f.phase]}</span>
+              <span className="pres-fb">
+                <span style={{ display: 'flex', height: '100%', width: `${100 * t / fundMax}%` }}>
+                  <i style={{ position: 'static', width: t ? `${100 * f.j68 / t}%` : 0, background: ESF.blue, borderRadius: 0 }} title={`J68 R&D ${money(f.j68)}`} />
+                  <i style={{ position: 'static', width: t ? `${100 * f.sponsor / t}%` : 0, background: '#3FA37A', borderRadius: 0 }} title={`Sponsor ${money(f.sponsor)}`} />
+                </span>
+              </span>
+              <span className="pres-fm">{t ? `${money(f.j68)} J68 · ${money(f.sponsor)} sponsor` : 'none'}</span>
+            </div>
+          );
+        })}</div>
+        <div className="pres-legend"><span><i style={{ background: ESF.blue }} />J68 R&D</span><span><i style={{ background: '#3FA37A' }} />Sponsor (WCF / POM)</span></div>
+      </>, href: '#/funding',
+    },
+    {
+      kick: 'Value', title: valTotal ? `${money(valTotal)} a year expected from these projects` : 'No value case recorded yet',
+      body: <>
+        <div className="pres-who">{roi.byPath.filter((p: any) => p.n).map((p: any) => (
+          <div key={p.path} className="pres-wr">
+            <span className="pres-wl">{pathName(p.path)}</span>
+            <span className="pres-fb"><i style={{ width: `${valTotal ? 100 * p.annual / valTotal : 0}%` }} /><em>{money(p.annual)}</em></span>
+            <span className="pres-fm">a year · {p.n} project{p.n === 1 ? '' : 's'}</span>
+          </div>
+        ))}</div>
+        {roi.summary.riskMultiple != null && <div className="pres-lead" style={{ marginTop: '1.2em' }}><b>{roi.summary.riskMultiple.toFixed(1)}×</b> projected return on the {money(roi.summary.totalCost)} invested, over 5 years, adjusted for risk. Gate pass rates come from enterprise-wide history.</div>}
+      </>, href: '#/roi',
+    },
+  );
+
+  if (asks && (asks.toSign.length || asks.toCommit.length)) {
+    slides.push({
+      kick: 'Asks', title: `What R&D needs from ${who}`,
+      body: <>
+        <div className="pres-lead">{asks.toSign.length} gate item{asks.toSign.length === 1 ? '' : 's'} for {who} to sign · {asks.toCommit.length} project{asks.toCommit.length === 1 ? '' : 's'} in Phase II or later still need a transition commitment.</div>
+        <ul className="pres-list">
+          {asks.toSign.slice(0, 4).map((x: any, k: number) => <li key={'s' + k}><span className="pres-own">Sign</span><span>{x.text}<span className="s"> · {x.esh_id} {x.title} · Gate {x.gate}{x.last ? ' · the only item left' : ''}</span></span><span /></li>)}
+          {asks.toCommit.slice(0, 4).map((x: any, k: number) => <li key={'c' + k}><span className="pres-own">Commit</span><span>{x.readiness === 'NONE' ? 'Declare a transition pathway' : `Missing: ${x.missing.length ? x.missing.join(', ') : 'your commitment'}`}<span className="s"> · {x.esh_id} {x.title}</span></span><span /></li>)}
+        </ul>
+      </>, href: '#/me',
+    });
+  } else if (d.decisions.length) {
+    slides.push({
+      kick: 'Decisions', title: 'What needs a decision or a commitment',
+      body: <ul className="pres-list">{d.decisions.slice(0, 6).map((x: any, k: number) => (
+        <li key={k}><span className="pres-own">{x.owner}</span><span>{x.text}{x.esh_id ? <span className="s"> · {x.esh_id} {x.title}</span> : ''}</span><span className="s">{x.when ? d10(x.when) : ''}</span></li>
+      ))}</ul>, href: '#/',
+    });
+  }
+  slides.push({ kick: 'From the record', title: 'What the record says', body: <ul className="pres-list ins">{d.insights.map((x: any, k: number) => <li key={k} className={x.tone ?? ''}><span>{x.t}</span></li>)}</ul>, href: '#/' });
+  return slides;
 }

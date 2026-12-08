@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { audit } from './db/db.js';
 import { AS_OF, ROOT } from './config.js';
 import { DECISIONS, DOC_TYPES, MATRIX } from './esfContent.js';
-import { EXIT_REASONS, GATES, PHASES } from './domain.js';
+import { EXIT_REASONS, GATES, OFFICE_DOCS, PHASES, isOffice } from './domain.js';
 import type { HttpError as HttpErrorT, User } from './api.js';
 
 type Q = PGlite | Transaction;
@@ -442,7 +442,9 @@ export function registerOps(app: FastifyInstance, db: PGlite, h: H) {
     const b = DocNew.parse(req.body);
     const p = await projectByEsh(db, (req.params as any).esh);
     const j1Doc = ['STAFFING', 'CM_IMPACT', 'CM_STATEMENT'].includes(b.doc_type);
-    if (!(canEdit(me, p) || (j1Doc && me.role === 'J1'))) throw new HttpError(403, `${me.name} cannot add documents to ${p.esh_id}`);
+    // an office seat files its own written result (J6 the ATO plan, J7 the closeout, J8 the ROI certification; positions and opinions as OTHER)
+    const officeDoc = isOffice(me.role) && OFFICE_DOCS[me.role].includes(b.doc_type);
+    if (!(canEdit(me, p) || (j1Doc && me.role === 'J1') || officeDoc)) throw new HttpError(403, `${me.name} cannot add documents to ${p.esh_id}`);
     const buf = Buffer.from(b.data, 'base64');
     if (buf.length > 10 * 1024 * 1024) throw new HttpError(413, 'Files are limited to 10 MB');
     mkdirSync(FILES, { recursive: true });

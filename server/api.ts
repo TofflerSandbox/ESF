@@ -3,14 +3,14 @@ import type { PGlite, Transaction } from '@electric-sql/pglite';
 import { z } from 'zod';
 import { audit } from './db/db.js';
 import { AS_OF, FORUM } from './config.js';
-import { ADOPT_BASIS, ADOPT_DESIGN, EXIT_REASONS, GATE_A, GATES, KOTTER, LANE_OK, PATHWAY_CRIT, PHASES, REROUTE_PHASE, STATUS_LABEL, TECH_RESULTS } from './domain.js';
-import { healthData, homeData } from './home.js';
+import { ADOPT_BASIS, ADOPT_DESIGN, EXIT_REASONS, GATE_A, GATES, KOTTER, LANE_OK, OFFICE_CLOSES, OFFICE_DOCS, OFFICE_SEATS, PATHWAY_CRIT, PHASES, REROUTE_PHASE, STATUS_LABEL, TECH_RESULTS, isOffice } from './domain.js';
+import { healthData, homeData, type HomeScope } from './home.js';
 import { roiData } from './roi.js';
 import { exitsData, gatesData, laneSummary } from './analysis.js';
 import { registerOps } from './ops.js';
 import { registerAssist } from './assist.js';
 import { registerRoiAsk } from './roiAsk.js';
-import { registerOwnership } from './ownership.js';
+import { orgOwnership, registerOwnership } from './ownership.js';
 import { registerPrograms } from './programs.js';
 import { OVERLAP_CRIT, overlapsFor, registerOverlap } from './overlap.js';
 import { onGate4Pass, registerRealization, snapshotValue } from './realization.js';
@@ -25,7 +25,7 @@ import { registerRoadmap } from './roadmap.js';
 import { registerSaturation } from './saturation.js';
 import { registerNextSteps } from './nextsteps.js';
 
-type User = { id: number; name: string; role: 'ADMIN' | 'PM' | 'AUTHORITY' | 'VIEWER' | 'J1' | 'SPONSOR'; person_id: number | null; org_id: number | null };
+type User = { id: number; name: string; role: 'ADMIN' | 'PM' | 'AUTHORITY' | 'VIEWER' | 'J1' | 'SPONSOR' | 'J6' | 'J7' | 'J8' | 'OGC'; person_id: number | null; org_id: number | null };
 
 /** Kotter readiness is only ever reported in aggregate: per accelerator, across all sponsoring senior leaders assessed. */
 async function kotterAggregate(db: PGlite) {
@@ -77,7 +77,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   app.get('/api/meta', wrap(async (_req, me) => {
     const fy = await latestFy();
     const [users, elements, programs, pms, criteria, priorities, fys, lastImport, synthetic, scenarios] = await Promise.all([
-      db.query('SELECT id, name, role, person_id, org_id FROM app_user ORDER BY CASE role WHEN \'ADMIN\' THEN 0 WHEN \'AUTHORITY\' THEN 1 WHEN \'J1\' THEN 2 WHEN \'SPONSOR\' THEN 3 WHEN \'VIEWER\' THEN 4 ELSE 5 END, name'),
+      db.query('SELECT id, name, role, person_id, org_id FROM app_user ORDER BY CASE role WHEN \'ADMIN\' THEN 0 WHEN \'AUTHORITY\' THEN 1 WHEN \'J1\' THEN 2 WHEN \'J6\' THEN 3 WHEN \'J7\' THEN 4 WHEN \'J8\' THEN 5 WHEN \'OGC\' THEN 6 WHEN \'SPONSOR\' THEN 7 WHEN \'VIEWER\' THEN 8 ELSE 9 END, name'),
       db.query('SELECT * FROM element ORDER BY code'),
       db.query(`SELECT pr.code, pr.name, pr.element_code, count(p.id)::int AS n FROM program pr LEFT JOIN project p ON p.program_code = pr.code GROUP BY pr.code ORDER BY pr.code`),
       db.query('SELECT pe.id, pe.name, count(p.id)::int n FROM person pe JOIN project p ON p.pm_id = pe.id GROUP BY pe.id ORDER BY pe.name'),
@@ -91,6 +91,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     return { me, latestFy: fy, asOf: AS_OF.toISOString().slice(0, 10), phases: PHASES, statusLabels: STATUS_LABEL,
       forum: FORUM, gates: GATES, gateA: GATE_A, adoptBasis: ADOPT_BASIS, adoptDesign: ADOPT_DESIGN,
       users: users.rows, elements: elements.rows, programs: programs.rows, pms: pms.rows, criteria: criteria.rows,
+      officeSeats: OFFICE_SEATS, officeCloses: OFFICE_CLOSES,
       priorities: priorities.rows, fys: fys.rows, lastImport: lastImport.rows[0] ?? null,
       synthetic: { projects: synthetic.rows[0].n }, scenarios: scenarios.rows, kotter: KOTTER, exitReasons: EXIT_REASONS, techResults: TECH_RESULTS, docTypes: DOC_TYPES,
       openDataCall: (await db.query<any>(`SELECT fy, due_at FROM data_call WHERE status = 'OPEN' LIMIT 1`)).rows[0] ?? null,
@@ -149,6 +150,54 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     const [home, health] = await Promise.all([homeData(db, fy, await readyProjects(db)), healthData(db, fy)]);
     // one definition of data health: the Data health page's
     return { ...home, health: { score: health.score, live: health.live, clean: health.clean, flagged: health.projects.length, filledProjects: home.health.filledProjects } };
+  }));
+  /* ── a seat's own dashboard: the portfolio view, cut to the projects this seat is part of ──
+     Sponsor: projects its organization is linked to (sponsor, receiver or partner), plus its own priorities.
+     PM: projects they manage. J1/J6/J7/J8/OGC: projects aligned to that office's priorities or linked to its organization.
+     Admin, gate authority and viewer seats cover the whole portfolio, so they see it whole. */
+  const scopeOf = async (me: User, fy: number): Promise<{ scope: HomeScope | null; label: string; kind: string }> => {
+    const ids = async (sql: string, params: unknown[]) => new Set((await db.query<{ id: number }>(sql, params)).rows.map(r => r.id));
+    const owners = (await db.query<{ owner: string }>('SELECT DISTINCT owner FROM priority WHERE fy = $1', [fy])).rows.map(r => r.owner);
+    const norm = (x: string) => ` ${x.replace(/[^A-Za-z0-9]+/g, ' ').trim()} `;   // whole-word match: "J6" must not match "J61"
+    const word = (name: string) => owners.filter(o => norm(name).includes(norm(o)));
+    if (me.role === 'PM' && me.person_id != null) {
+      const name = (await db.query<{ name: string }>('SELECT name FROM person WHERE id = $1', [me.person_id])).rows[0]?.name ?? me.name;
+      return { kind: 'PM', label: `Projects managed by ${name}`, scope: { ids: await ids('SELECT id FROM project WHERE pm_id = $1', [me.person_id]), owners: [] } };
+    }
+    if (me.role === 'SPONSOR' && me.org_id != null) {
+      const org = (await db.query<{ name: string }>('SELECT name FROM org WHERE id = $1', [me.org_id])).rows[0]?.name ?? me.name;
+      return { kind: 'SPONSOR', label: org, scope: { ids: await ids('SELECT DISTINCT project_id id FROM project_org WHERE org_id = $1', [me.org_id]), owners: word(org) } };
+    }
+    if (['J1', 'J6', 'J7', 'J8', 'OGC'].includes(me.role)) {
+      const code = me.role, own = owners.filter(o => o === code);
+      const s = await ids(`SELECT DISTINCT pp.project_id id FROM project_priority pp JOIN priority pri ON pri.id = pp.priority_id AND pri.fy = $1 AND pri.owner = ANY($2)
+        UNION SELECT DISTINCT po.project_id FROM project_org po JOIN org o ON o.id = po.org_id WHERE o.name = $3`, [fy, own, `DLA ${code}`]);
+      if (s.size) return { kind: 'OFFICE', label: me.name, scope: { ids: s, owners: own } };
+    }
+    return { kind: 'ENTERPRISE', label: 'Whole J68 portfolio', scope: null };
+  };
+  app.get('/api/me/dashboard', wrap(async (req, me) => {
+    const fy = Number((req.query as any).fy) || await latestFy();
+    const { scope, label, kind } = await scopeOf(me, fy);
+    const [home, roi] = await Promise.all([homeData(db, fy, await readyProjects(db), scope), roiData(db, 5, scope?.ids ?? null)]);
+    const out: any = { ...home, scope: { kind, label, projects: scope ? scope.ids.size : null, owners: scope?.owners ?? [] }, roi: { byPath: roi.byPath, summary: roi.summary } };
+    // the seat's presentation (R&D <> this organization) also needs its project list and what R&D needs from it
+    if ((req.query as any).deck === '1' && scope) {
+      const orgId = kind === 'SPONSOR' ? me.org_id : null;
+      out.projects = (await db.query<any>(`SELECT p.esh_id, p.title, p.esf_phase, p.esf_status, pe.name pm,
+          (SELECT string_agg(DISTINCT po.role, ',') FROM project_org po WHERE po.project_id = p.id AND po.org_id = $2) roles,
+          (SELECT t.status FROM transition_pathway t WHERE t.project_id = p.id ORDER BY (t.status <> 'DECLARED') DESC LIMIT 1) path_status,
+          (SELECT sum(f.amount)::float FROM funding_line f WHERE f.project_id = p.id AND f.fy = $1) funding
+        FROM project p LEFT JOIN person pe ON pe.id = p.pm_id
+        WHERE p.id = ANY($3::int[]) AND p.esf_status IN ('ACTIVE','HOLD','AT_SCALE') AND p.id IN (SELECT project_id FROM project_snapshot WHERE fy = $1)
+        ORDER BY p.esf_phase DESC NULLS LAST, p.title`, [fy, orgId, [...scope.ids]])).rows;
+      if (orgId != null) {
+        const o = await orgOwnership(db, orgId);
+        out.asks = { toSign: o.toSign.map((a: any) => ({ esh_id: a.esh_id, title: a.title, gate: a.gate, text: a.text, last: !!a.othersClosed })),
+          toCommit: o.toCommit.map((x: any) => ({ esh_id: x.esh_id, title: x.title, phase: x.phase, readiness: x.readiness, missing: x.missing ?? [] })) };
+      }
+    }
+    return out;
   }));
   app.get('/api/exits', wrap(async () => exitsData(db)));
   app.get('/api/gates', wrap(async () => gatesData(db)));
@@ -263,7 +312,9 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     const workforce = { impacts, adoption, screen };
     return { project: p, pm, orgs, ext, contracts, snapshots, priorities, phases, gates, criteria, funding, values, paths, audit: auditRows, workforce, contacts, fills, documents, lane, customer,
       canEdit: canEdit(me, p), canJ1: me.role === 'J1' || me.role === 'ADMIN', canDecide: me.role === 'ADMIN' || me.role === 'AUTHORITY', canTriage: me.role === 'ADMIN',
-      canSponsor: me.role === 'ADMIN' || (me.role === 'SPONSOR' && orgs.some((o: any) => o.role === 'SPONSOR' && o.id === me.org_id)) };
+      canSponsor: me.role === 'ADMIN' || (me.role === 'SPONSOR' && orgs.some((o: any) => o.role === 'SPONSOR' && o.id === me.org_id)),
+      // an office seat (J6, J7, J8, OGC): the criteria it closes ("gate.ord") and the document types it may file
+      officeCloses: isOffice(me.role) ? OFFICE_CLOSES[me.role] : [], officeDocs: isOffice(me.role) ? OFFICE_DOCS[me.role] : [] };
   }));
 
   /* ── PM data-call edit ── */
@@ -355,7 +406,11 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
       if (!d) throw new HttpError(404, 'No such criterion');
       // J1-owned criteria are closed by J1; sponsor-owned ones are signed by the sponsoring organization; everything else by the PM.
       // A sponsor's commitment or a Hub proposal can only be waived by a gate authority: nobody waives their own commitment.
+      // J6, J7, J8 and OGC close the criteria they own (OFFICE_CLOSES) from their own seat; they never waive. The PM can still record
+      // an office's written result on its behalf.
+      const officeCloses = isOffice(me.role) && OFFICE_CLOSES[me.role].includes(`${d.gate}.${d.ord}`);
       if (b.status === 'WAIVED' && (d.owner === 'SPONSOR' || d.proposal)) requireRole(me, 'AUTHORITY', 'ADMIN');
+      else if (officeCloses && b.status !== 'WAIVED') { /* the office closes its own criterion */ }
       else if (d.owner === 'J1') requireRole(me, 'J1', 'ADMIN');
       else if (d.owner === 'SPONSOR') await requireSponsor(tx, me, p);
       else requireEdit(me, p);

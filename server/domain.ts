@@ -299,3 +299,13 @@ export function suggestPhase(p: {
     }
   }
 }
+
+/** Seats for the offices that close criteria themselves (the RACI's "R" and "A"), rather than through the PM. A position, not a person. */
+export type Office = 'J6' | 'J7' | 'J8' | 'OGC';
+export const OFFICES: Office[] = ['J6', 'J7', 'J8', 'OGC'];
+export const isOffice = (role: string): role is Office => (OFFICES as string[]).includes(role);
+export const OFFICE_SEATS: Record<Office, string> = { J6: 'J6 IT and ATO', J7: 'J7 Contracting', J8: 'J8 Finance', OGC: 'Office of General Counsel' };
+/** Criteria ("gate.ord") each office closes. Bridge eligibility (3.5) is determined by J7 and OGC together. */
+export const OFFICE_CLOSES: Record<Office, string[]> = { J6: ['0.9', '1.6', '3.3', '3.4'], J7: ['0.10', '3.5', '4.2'], J8: ['0.11', '2.2', '4.3'], OGC: ['3.5'] };
+/** Document types each office files as its evidence (its written result), plus OTHER for positions and opinions. */
+export const OFFICE_DOCS: Record<Office, string[]> = { J6: ['ATO', 'OTHER'], J7: ['CLOSEOUT', 'OTHER'], J8: ['ROI_CERT', 'OTHER'], OGC: ['OTHER'] };

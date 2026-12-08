@@ -14,15 +14,24 @@ const ACTION: Record<string, { l: string; c: string }> = {
   OVERDUE: { l: 'Running late', c: 'var(--slate)' },
 };
 
-/** Director's home: is the portfolio healthy, what needs my decision, is R&D paying off. */
-export function Dashboard() {
+/** Portfolio: the director's view of the whole J68 portfolio — is it healthy, what needs a decision, is R&D paying off. */
+export function Portfolio() { return <PortfolioView scoped={false} />; }
+
+/** Dashboard: the same view cut to the logged-in seat — a sponsor sees its organization's projects and priorities,
+    a PM their own projects, a staff office the projects aligned to it. Enterprise seats (admin, gate authority, viewer) see the whole portfolio. */
+export function Dashboard() { const meta = useMeta(); return <PortfolioView key={meta.me.id} scoped />; }
+
+function PortfolioView({ scoped }: { scoped: boolean }) {
   const meta = useMeta();
   const [fy, setFy] = useState(meta.latestFy);
   const [open, setOpen] = useState<number | null>(null);
-  const { data: d, error } = useAsync(() => api(`/home?fy=${fy}`), [fy]);
-  const { data: roi } = useAsync(() => api('/roi?horizon=5'), []);
+  const { data: d, error } = useAsync(() => api(scoped ? `/me/dashboard?fy=${fy}` : `/home?fy=${fy}`), [fy, scoped]);
+  const { data: roiAll } = useAsync(() => (scoped ? Promise.resolve(null) : api('/roi?horizon=5')), [scoped]);
   if (error) return <ErrorBox msg={error} />;
   if (!d) return <Loading />;
+  const roi = scoped ? d.roi : roiAll;
+  const sc = scoped ? d.scope : null;
+  const narrowed = !!sc && sc.kind !== 'ENTERPRISE';
   const slices = roi ? roi.byPath.map((p: any) => ({ k: p.path, l: VALUE_PATH[p.path].l, v: p.annual, c: VALUE_PATH[p.path].c })) : [];
   const valTotal = slices.reduce((a: number, s: any) => a + s.v, 0);
 
@@ -44,11 +53,21 @@ export function Dashboard() {
   return (
     <div className="home">
       <div className="vhead">
-        <div><h2 className="vt">Portfolio</h2>
-          <div className="vsub">FY{fy} data call · as of {new Date(d.asOf + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</div></div>
+        <div><h2 className="vt">{scoped ? 'Dashboard' : 'Portfolio'}{narrowed && <span className="vt-scope"> · {sc.label}</span>}</h2>
+          <div className="vsub">{narrowed ? <>{sc.projects} project{sc.projects === 1 ? '' : 's'} you are part of · </> : scoped ? <>Your seat covers the whole portfolio · </> : null}FY{fy} data call · as of {new Date(d.asOf + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</div></div>
         <label className="fy">Data call <select value={fy} onChange={e => setFy(Number(e.target.value))}>{meta.fys.map(f => <option key={f.fy} value={f.fy}>FY{f.fy}</option>)}</select></label>
       </div>
 
+      {narrowed && (
+        <div className="note scope-note">
+          {sc.kind === 'SPONSOR' ? <>Projects {sc.label} sponsors, receives or partners on{sc.owners.length ? <>, and {sc.label}'s own FY{String(fy).slice(2)} priorities</> : null}.</>
+            : sc.kind === 'PM' ? <>The projects you manage.</>
+            : <>Projects aligned to {sc.owners.length ? `${sc.owners.join(', ')} priorities` : 'your office'}, or with your office as a partner.</>}
+          {' '}Gate pass rates and the return multiple use enterprise-wide gate history.
+          {' '}<a href="#/portfolio">See the whole portfolio →</a>{sc.kind === 'SPONSOR' && meta.me.org_id ? <> · <a href={`#/org/${meta.me.org_id}`}>My organization →</a></> : null}
+        </div>
+      )}
+      {narrowed && sc.projects === 0 ? <div className="card" style={{ padding: 18 }}>No projects are linked to {sc.label} in the FY{fy} data call yet.</div> : <>
       <div className="hk-grid">
         {d.kpis.map((k: any) => {
           const delta = k.prev != null && k.value != null ? k.value - k.prev : null;
@@ -110,6 +129,21 @@ export function Dashboard() {
       </div>
 
       <div className="grid2">
+        {narrowed ? (
+        <Card title={sc.owners.length ? 'Your priorities' : 'Priorities your projects serve'} right={<span className="hint">live projects aligned to each FY{fy2} priority</span>}>
+          <div className="obars">
+            {d.coverage.length === 0 && <div className="sub">None of these projects is aligned to an FY{fy2} priority yet.</div>}
+            {d.coverage.map((c: any, i: number) => (
+              <div key={c.id} className="obar" title={`${c.owner} — ${c.label}`}>
+                <span className="on">{sc.owners.length === 1 ? c.label : `${c.owner} — ${c.label}`}</span>
+                <span className="track"><span style={{ width: `${Math.max(c.live ? 3 : 0, 100 * c.live / Math.max(1, ...d.coverage.map((x: any) => x.live)))}%`, background: OWNER_COL[i % OWNER_COL.length] }} /></span>
+                <span className="ov">{c.live}</span>
+              </div>
+            ))}
+          </div>
+          {uncovered.length > 0 && <div className="chart-note"><b>Not yet covered:</b> {uncovered.map((c: any) => c.label).join(' · ')}</div>}
+        </Card>
+        ) : (
         <Card title={`Projects by priority owner`} right={<span className="hint">live projects aligned to FY{fy2} priorities</span>}>
           <div className="obars">
             {byOwner.map(x => (
@@ -122,6 +156,7 @@ export function Dashboard() {
           </div>
           {uncovered.length > 0 && <div className="chart-note"><b>Not yet covered:</b> {uncovered.map((c: any) => `${c.owner} — ${c.label}`).join(' · ')}</div>}
         </Card>
+        )}
         <Card title="Projects by program" right={Object.entries(EL_COL).map(([e, c]) => <span key={e} className="hint" style={{ color: c, marginLeft: 8, fontWeight: 700 }}>{e}</span>)}>
           <div className="obars">
             {d.programs.slice(0, 12).map((r: any) => (
@@ -157,6 +192,7 @@ export function Dashboard() {
           </a>
         </div>
       </div>
+      </>}
     </div>
   );
 }

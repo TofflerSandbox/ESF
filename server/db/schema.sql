@@ -334,7 +334,7 @@ ALTER TABLE project_priority ADD COLUMN IF NOT EXISTS synthetic boolean NOT NULL
 ALTER TABLE criterion_def ADD COLUMN IF NOT EXISTS owner text NOT NULL DEFAULT 'J68';
 ALTER TABLE app_user DROP CONSTRAINT IF EXISTS app_user_role_check;
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS org_id int REFERENCES org(id);   -- SPONSOR users act for one organization
-ALTER TABLE app_user ADD CONSTRAINT app_user_role_check CHECK (role IN ('ADMIN','PM','AUTHORITY','VIEWER','J1','SPONSOR'));
+ALTER TABLE app_user ADD CONSTRAINT app_user_role_check CHECK (role IN ('ADMIN','PM','AUTHORITY','VIEWER','J1','SPONSOR','J6','J7','J8','OGC'));
 -- "What's new": when the user was last active, and where the previous visit ended (changes after it count as new)
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS seen_at timestamptz;
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS prev_seen_at timestamptz;
@@ -579,3 +579,7 @@ CREATE TABLE IF NOT EXISTS discussion_state (
   note text,
   updated_by text, updated_at timestamptz
 );
+
+-- ───────────── office seats: J6, J7, J8 and OGC close their own criteria ─────────────
+ALTER TABLE app_user DROP CONSTRAINT IF EXISTS app_user_role_check;
+ALTER TABLE app_user ADD CONSTRAINT app_user_role_check CHECK (role IN ('ADMIN','PM','AUTHORITY','VIEWER','J1','SPONSOR','J6','J7','J8','OGC'));

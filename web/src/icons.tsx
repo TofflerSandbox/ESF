@@ -3,6 +3,7 @@ const P: Record<string, string> = {
   inbox: 'M3 13h5l1.5 3h5L16 13h5 M5 5h14l2 8v6H3v-6z',
   star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
   grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+  gauge: 'M3.5 17a9 9 0 1 1 17 0 M12 13l4-5 M12 13h.01 M7 17h10',
   flow: 'M3 7h12 M11 3l4 4-4 4 M21 17H9 M13 13l-4 4 4 4',
   list: 'M8 6h13 M8 12h13 M8 18h13 M3.5 6h.01 M3.5 12h.01 M3.5 18h.01',
   layers: 'M12 3l9 5-9 5-9-5z M3 13l9 5 9-5',

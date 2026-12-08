@@ -27,9 +27,9 @@ export function Tour() {
 
   const steps: Step[] = [
     { n: 'Open', title: 'From spreadsheets to one system of record',
-      show: 'The Dashboard: the whole portfolio from the annual data call, where every number opens the projects behind it. Search reaches any project in a keystroke (Ctrl+K), and What’s new shows what changed since the last visit.',
+      show: 'The Portfolio: the whole portfolio from the annual data call, where every number opens the projects behind it. Search reaches any project in a keystroke (Ctrl+K), and What’s new shows what changed since the last visit.',
       say: 'Today this lives in workbooks that are rebuilt every year. Here, the data call updates a living record, and each person sees what is waiting on them.',
-      open: [{ l: 'Dashboard', href: '#/', as: admin }, { l: 'My work (J68)', href: '#/me', as: admin }] },
+      open: [{ l: 'Portfolio', href: '#/portfolio', as: admin }, { l: 'My work (J68)', href: '#/me', as: admin }] },
     { n: '1', finding: 'R&D is seen as J68’s portfolio', title: 'Enterprise ownership',
       show: `Act as ${S ? S.org : 'a sponsoring organization'}: its own queue of signatures, pathways to commit and benefit reports. Then the scorecard that puts each sponsor’s record side by side.`,
       say: 'Sponsors sign the gate criteria that are theirs. When a project stalls on a sponsor, it shows, by name of organization, not by person.',
