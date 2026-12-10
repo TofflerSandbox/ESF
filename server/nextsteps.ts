@@ -252,6 +252,8 @@ export function registerNextSteps(app: FastifyInstance, db: PGlite, deps: { wrap
       if (!sum(nextFy) && (p.esf_phase ?? 0) < 4) flags.push({ t: `No FY${String(fy + 1).slice(2)} funding on record`, tone: 'info' });
       return {
         ...r, sponsors, people, pop_end: popEnd, readiness,
+        // whether this seat may file the drafted roadmap on the project (the PM of the project, or the J68 admin)
+        canEdit: me.role === 'ADMIN' || (me.role === 'PM' && me.person_id != null && me.person_id === p.pm_id),
         pathway: t ? { path: t.path, status: t.status, receiver: t.receiver, funding_line: t.funding_line, pom_fy: t.pom_fy } : null,
         funding: { fy, thisJ68: sum(thisFy.filter(isJ68)), thisSponsor: sum(thisFy.filter((x: any) => !isJ68(x))), nextJ68: sum(nextFy.filter(isJ68)), nextSponsor: sum(nextFy.filter((x: any) => !isJ68(x))) },
         flags,
