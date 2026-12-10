@@ -5,3 +5,5 @@ data/
 # Source workbooks — never commit.
 *.xlsx
 esh.config.local.json
+# DLA Enterprise Problem Statements taxonomy — customer data, never commit.
+eps.local.json

@@ -37,6 +37,7 @@ import { Next } from './views/Next';
 import { PmReport } from './views/PmReport';
 import { OrgPresent, Present } from './views/Present';
 import { ProjectPresent } from './views/ProjectPresent';
+import { Across, EpsBrowse, EpsDetail } from './views/Eps';
 
 export type Meta = {
   me: { id: number; name: string; role: string; person_id: number | null; org_id: number | null };
@@ -93,7 +94,7 @@ const NAV: { g: string; items: NavItem[] }[] = [
     { h: 'discussions', r: 'discussions', l: 'Senior leader discussions', i: 'scale' }, { h: 'exits', r: 'exits', l: 'Managed exits', i: 'exit' },
   ] },
   { g: 'Value', items: [{ h: 'roi', r: 'roi', l: 'Return on investment', i: 'trend' }, { h: 'realization', r: 'realization', l: 'Realization reviews', i: 'cycle' }, { h: 'funding', r: 'funding', l: 'Funding & transition', i: 'coins' }] },
-  { g: 'Enterprise', items: [{ h: 'overlaps', r: 'overlaps', l: 'Overlaps', i: 'overlap' }, { h: 'obligations', r: 'obligations', l: 'Stakeholder obligations', i: 'handshake' }, { h: 'j1', r: 'j1', l: 'Workforce & change', i: 'people' },
+  { g: 'Enterprise', items: [{ h: 'eps', r: 'eps', l: 'Problem statements', i: 'list' }, { h: 'across', r: 'across', l: 'Across MSCs', i: 'building' }, { h: 'overlaps', r: 'overlaps', l: 'Overlaps', i: 'overlap' }, { h: 'obligations', r: 'obligations', l: 'Stakeholder obligations', i: 'handshake' }, { h: 'j1', r: 'j1', l: 'Workforce & change', i: 'people' },
     { h: 'saturation', r: 'saturation', l: 'Change saturation', i: 'heat', roles: ['J1'] }] },
   { g: 'Framework', items: [
     { h: 'map', r: 'map', l: 'Process map', i: 'map' }, { h: 'tour', r: 'tour', l: 'Guided tour', i: 'play' },
@@ -131,7 +132,7 @@ export function App() {
   if (route === 'present/me') return <MetaCtx.Provider value={meta}><OrgPresent /></MetaCtx.Provider>;
   if (/^present(\?|$)/.test(route)) return <MetaCtx.Provider value={meta}><Present /></MetaCtx.Provider>;
 
-  const key = meta.me.org_id && route === `org/${meta.me.org_id}` ? 'myorg' : route === '' ? 'dash' :route.split('/')[0] === 'p' || route.split('/')[0] === 'brief' ? '' : route.startsWith('phase/') ? 'board' : route.startsWith('org/') ? 'orgs' : route.startsWith('program') ? 'programs' :route.startsWith('map') ? 'map' : route.startsWith('gates') ? 'gates' : route.startsWith('boards') ? 'boards' : route.split('?')[0];
+  const key = meta.me.org_id && route === `org/${meta.me.org_id}` ? 'myorg' : route === '' ? 'dash' :route.split('/')[0] === 'p' || route.split('/')[0] === 'brief' ? '' : route.startsWith('phase/') ? 'board' : route.startsWith('org/') ? 'orgs' : route.startsWith('program') ? 'programs' :route.startsWith('map') ? 'map' : route.startsWith('gates') ? 'gates' : route.startsWith('boards') ? 'boards' : route.startsWith('eps') ? 'eps' : route.startsWith('across') ? 'across' : route.split('?')[0];
   let view;
   if (route === 'me') view = <MyWork key={meta.me.id} />;
   else if (route.startsWith('p/')) view = <Record key={route} esh={route.slice(2)} />;
@@ -149,6 +150,9 @@ export function App() {
   else if (/^program\/[A-Za-z0-9-]+$/.test(route)) view = <Program key={route} code={route.slice(8)} />;
   else if (route.startsWith('programs')) view = <Programs />;
   else if (route.startsWith('overlaps')) view = <Overlaps />;
+  else if (/^eps\/\d+(\?|$)/.test(route)) view = <EpsDetail key={route} id={route.slice(4).split('?')[0]} q={route.split('?')[1] ?? ''} />;
+  else if (route === 'eps') view = <EpsBrowse />;
+  else if (/^across(\/.+)?$/.test(route)) view = <Across key={route} org={route.length > 7 ? decodeURIComponent(route.slice(7)) : undefined} />;
   else if (/^gates(\/[0-4])?$/.test(route)) view = <Gates key={route} initial={route.length > 6 ? Number(route.slice(6)) : undefined} />;
   else if (route.startsWith('exits')) view = <Exits />;
   else if (route.startsWith('funding')) view = <Funding />;

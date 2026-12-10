@@ -201,12 +201,12 @@ function PortfolioView({ scoped }: { scoped: boolean }) {
 
 /** Projects the seat is not linked to that work on its priorities or read like its own projects, with who to contact.
     Found with the overlap check's similarity index; the same effort under another record is left out. */
-function Related({ r, who }: { r: { items: any[]; total: number }; who: string }) {
+function Related({ r, who }: { r: { items: any[]; total: number; org?: string }; who: string }) {
   const [all, setAll] = useState(false);
   const items = all ? r.items : r.items.slice(0, 6);
   return (
     <Card title="Projects you may want to know about" id="related"
-      right={<span className="hint">not linked to {who} · they work on your priorities or resemble your projects</span>}>
+      right={<span className="hint">not linked to {who} · they address problems you raised, work on your priorities or resemble your projects{r.org ? <> · <a href="#/across">Across MSCs →</a></> : null}</span>}>
       {r.items.length === 0 ? <div className="sub">No unlinked project works on these priorities or closely resembles these projects.</div> : <>
         <div className="rel-list">
           {items.map(x => (
@@ -216,6 +216,7 @@ function Related({ r, who }: { r: { items: any[]; total: number }; who: string }
                 <span className="pill">{x.esf_status === 'AT_SCALE' ? 'At scale' : x.esf_phase != null ? PH_SHORT[x.esf_phase] : '—'}</span>
               </div>
               <div className="rel-why">
+                {x.problems?.map((u: any) => <span key={u.id} className="rel-tag prio" title={u.eps}>Addresses a problem {r.org?.replace(/^DLA /, '') ?? 'you'} raised ({u.ref}): {u.text.length > 120 ? u.text.slice(0, 118) + '…' : u.text}</span>)}
                 {x.priorities.map((p: string) => <span key={p} className="rel-tag prio">Works on your priority: {p}</span>)}
                 {x.like && (x.like.same
                   ? <span className="rel-tag prio">Same effort as your <a href={'#/p/' + x.like.esh_id}>{x.like.title}</a>, run for {x.sponsors ?? 'another organization'}</span>

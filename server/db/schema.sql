@@ -583,3 +583,15 @@ CREATE TABLE IF NOT EXISTS discussion_state (
 -- ───────────── office seats: J6, J7, J8 and OGC close their own criteria ─────────────
 ALTER TABLE app_user DROP CONSTRAINT IF EXISTS app_user_role_check;
 ALTER TABLE app_user ADD CONSTRAINT app_user_role_check CHECK (role IN ('ADMIN','PM','AUTHORITY','VIEWER','J1','SPONSOR','J6','J7','J8','OGC'));
+
+-- ───────────── Enterprise Problem Statements (EPS) ─────────────
+-- The taxonomy itself is customer data loaded from eps.local.json (never committed). Suggested alignments are computed from
+-- project text on the fly; only people's decisions on them are stored here.
+CREATE TABLE IF NOT EXISTS project_use (
+  project_id int NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  use_id text NOT NULL,                  -- e.g. 2.1.3 (EPS.sub-problem.use case, as numbered in the taxonomy)
+  status text NOT NULL CHECK (status IN ('CONFIRMED','REJECTED')),
+  decided_by text NOT NULL,
+  decided_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, use_id)
+);

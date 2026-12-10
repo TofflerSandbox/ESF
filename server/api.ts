@@ -15,6 +15,7 @@ import { orgOwnership, registerOwnership } from './ownership.js';
 import { registerPrograms } from './programs.js';
 import { OVERLAP_CRIT, overlapsFor, registerOverlap, relatedTo } from './overlap.js';
 import { onGate4Pass, registerRealization, snapshotValue } from './realization.js';
+import { acrossFor, epsLoaded, registerEps, seatOrg } from './eps.js';
 import { DOC_TYPES } from './esfContent.js';
 import { registerMyWork } from './mywork.js';
 import { registerDiscussions } from './discussions.js';
@@ -186,6 +187,22 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
     if (scope) {
       const pri = scope.owners.length ? (await db.query<{ id: number }>('SELECT id FROM priority WHERE fy = $1 AND owner = ANY($2)', [fy, scope.owners])).rows.map(r => r.id) : [];
       out.related = await relatedTo(db, scope.ids, pri, 12, kind === 'SPONSOR');
+      // the use cases this organization raised in the EPS gap analysis say, in its own words, why a project concerns it
+      const org = epsLoaded() ? await seatOrg(db, me) : null;
+      if (org) {
+        const hits = (await acrossFor(db, org)).filter(i => !i.linked && i.state === 'LIVE');
+        const byEsh = new Map(hits.map(i => [i.esh_id, i]));
+        const problems = (i: any) => i.uses.filter((u: any) => u.raisedBy.some((r: string) => r === org || org.startsWith(r + ' — ') || r.startsWith(org + ' — ')))
+          .slice(0, 2).map((u: any) => ({ id: u.id, ref: u.ref, text: u.text, eps: u.eps.title }));
+        for (const it of out.related.items) { const h = byEsh.get(it.esh_id); it.problems = h ? problems(h) : []; }
+        const have = new Set(out.related.items.map((x: any) => x.esh_id));
+        const extra = hits.filter(i => !have.has(i.esh_id)).slice(0, 6).map(i => ({ esh_id: i.esh_id, title: i.title, esf_phase: i.esf_phase, esf_status: i.esf_status,
+          pm: i.pm, sponsors: i.sponsors, priorities: [], like: null, problems: problems(i) }));
+        const rank = (x: any) => (x.problems.length ? 2 : 0) + (x.priorities.length ? 1 : 0) + (x.like?.score ?? 0);
+        out.related.items = [...out.related.items, ...extra].sort((a: any, b: any) => rank(b) - rank(a));
+        out.related.total += extra.length;
+        out.related.org = org;
+      }
     }
     // the seat's presentation (R&D <> this organization) also needs its project list and what R&D needs from it
     if ((req.query as any).deck === '1' && scope) {
@@ -579,6 +596,7 @@ export function registerApi(app: FastifyInstance, db: PGlite) {
   registerOwnership(app, db, { wrap });
   registerPrograms(app, db, { wrap, HttpError });
   registerOverlap(app, db, { wrap, canEdit, projectByEsh, HttpError });
+  registerEps(app, db, { wrap, canEdit, projectByEsh, HttpError });
   registerRealization(app, db, { wrap, requireRole, canEdit, projectByEsh, HttpError });
   registerMyWork(app, db, { wrap });
   registerDiscussions(app, db, { wrap, requireRole, HttpError });

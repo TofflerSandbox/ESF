@@ -40,7 +40,7 @@ type Vec = Map<string, number>;
 let cache: { key: string; docs: Doc[]; vecs: Vec[]; toks: string[][]; display: Map<string, string>; nn: Map<number, { j: number; s: number; why: string[]; sameName: boolean }[]> } | null = null;
 
 /** Why two texts match, in words a reviewer can check: shared phrases first, then shared topics, then distinctive shared words. */
-function explain(ta: string[], tb: string[], va: Vec, vb: Vec, display: Map<string, string>) {
+export function explain(ta: string[], tb: string[], va: Vec, vb: Vec, display: Map<string, string>) {
   const bi = (t: string[]) => { const s = new Set<string>(); for (let k = 0; k + 1 < t.length; k++) if (phraseWord(t[k]) && phraseWord(t[k + 1]) && t[k] !== t[k + 1]) s.add(t[k] + ' ' + t[k + 1]); return s; };
   const bb = bi(tb), phrases = [...bi(ta)].filter(p => bb.has(p)).slice(0, 3);
   const inPhrase = new Set(phrases.flatMap(p => p.split(' ')));
@@ -50,11 +50,11 @@ function explain(ta: string[], tb: string[], va: Vec, vb: Vec, display: Map<stri
   return [...phrases, ...topics, ...words].slice(0, 5);
 }
 
-const words = (s: string) => (s.toLowerCase().replace(/[’']/g, '').match(/[a-z][a-z0-9]+/g) ?? []).filter(w => w.length > 2 && !STOP.has(w));
+export const words = (s: string) => (s.toLowerCase().replace(/[’']/g, '').match(/[a-z][a-z0-9]+/g) ?? []).filter(w => w.length > 2 && !STOP.has(w));
 const CONCEPT_NAMES = new Set(CONCEPTS.map(c => c.name));
 const conceptTriggers = CONCEPTS.map(c => ({ name: c.name, trig: c.triggers.map(norm) }));
 
-function vectorize(text: { title: string; description: string }, display: Map<string, string>) {
+export function vectorize(text: { title: string; description: string }, display: Map<string, string>) {
   const tf = new Map<string, number>();
   const add = (k: string, w: number) => tf.set(k, (tf.get(k) ?? 0) + w);
   for (const [s, w] of [[text.title, 2], [text.description, 1]] as const)

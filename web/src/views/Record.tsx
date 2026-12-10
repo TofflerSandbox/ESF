@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { ProjectEps } from './Eps';
 import { api } from '../api';
 import { useMeta } from '../App';
 import { auditText } from '../auditText';
@@ -250,6 +251,7 @@ export function Record({ esh: arg }: { esh: string }) {
               ? <NextSteps esh={p.esh_id} onTab={setTab} onDraft={setDraftOpen} />
               : nextStep && <Card title="Next step"><div className="nextstep">{nextStep}</div></Card>}
             <RelatedWork esh={p.esh_id} />
+            <ProjectEps esh={p.esh_id} />
             <Card title="Organizations">
               {Object.keys(ROLE_L).map(role => {
                 const os = r.orgs.filter((o: any) => o.role === role);
